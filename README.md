@@ -36,20 +36,9 @@ Use `npm run db:generate` after editing the Drizzle schema. Review the generated
 
 Follow a dish from a restaurant's menu to a cart and then to a placed order. Each user can have one active cart. Each preview can produce at most one order.
 
-```mermaid
-erDiagram
-    USERS ||--o{ SESSIONS : starts
-    USERS ||--o{ CONVERSATIONS : owns
-    USERS ||--o| CARTS : owns
-    RESTAURANTS ||--o{ DISHES : offers
-    CARTS ||--o{ CART_ITEMS : contains
-    DISHES ||--o{ CART_ITEMS : appears_in
-    CARTS ||--o{ ORDER_PREVIEWS : generates
-    ORDER_PREVIEWS ||--o| ORDERS : authorizes
-    USERS ||--o{ ORDERS : places
-    ORDERS ||--o{ ORDER_ITEMS : contains
-    DISHES ||--o{ ORDER_ITEMS : appears_in
-```
+![Database relationships between users, restaurants, carts, previews and orders](docs/diagrams/database.png)
+
+[Mermaid source](docs/diagrams/database.mmd)
 
 ## Accounts and sessions
 
@@ -67,26 +56,9 @@ Use `Authorization: Bearer <token>` for the following requests.
 
 The client receives the original token. PostgreSQL stores a one-way hash of it. On each protected request, the API hashes the supplied token and looks up the matching session.
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant A as Twiggy API
-    participant DB as PostgreSQL
-    C->>A: POST /api/auth/signup
-    A->>A: Validate profile and hash password
-    A->>DB: Create user and save session token hash
-    DB-->>A: Confirm both writes
-    A-->>C: 201 Created with profile and token
-    C->>A: GET /api/me with bearer token
-    A->>DB: Find active session by token hash
-    alt Valid session
-        DB-->>A: Return the session owner's profile
-        A-->>C: 200 OK with profile
-    else Unknown, expired or revoked session
-        DB-->>A: No active session
-        A-->>C: 401 Unauthorized
-    end
-```
+![Signup and bearer token checks for reading a profile](docs/diagrams/authentication.png)
+
+[Mermaid source](docs/diagrams/authentication.mmd)
 
 ## Commerce walkthrough
 
@@ -104,25 +76,9 @@ The Commerce API consists of TypeScript functions called within the backend. Pha
 
 The client asks for approval. The backend checks the cart and enforces the confirmation sequence. Editing the cart sends the user back through preview.
 
-```mermaid
-flowchart TD
-    Search[Search restaurants and menus] --> Filter[Check diet, allergens, price and ETA]
-    Filter --> Cart[Add a matching dish to the cart]
-    Cart --> Preview[Show items, fees, total, address and ETA]
-    Preview --> Approve{User approves the total?}
-    Approve -->|Edit| Cart
-    Approve -->|No| Stop[Keep cart without placing an order]
-    Approve -->|Yes| Verify[Recheck the confirmation ID and cart]
-    Verify -->|Stale or expired| Preview
-    Verify -->|Valid| Total{"Total above ₹2,000?"}
-    Total -->|No| Place[Place one order and clear the cart]
-    Total -->|Yes| Challenge[Issue a challenge and show the total again]
-    Challenge --> Again{User confirms again?}
-    Again -->|No| Stop
-    Again -->|Yes| Check[Recheck the preview and challenge]
-    Check -->|Valid| Place
-    Place --> Track[Track delivery]
-```
+![Checkout flow including cart edits and second approval above ₹2,000](docs/diagrams/checkout.png)
+
+[Mermaid source](docs/diagrams/checkout.mmd)
 
 1. `searchRestaurants` checks all filters on each dish. `getMenu` shows safe dishes by default. Both omit raw descriptions.
 2. `addToCart` sets the requested quantity. Zero removes a line. A failed swap leaves the cart intact. `viewCart` returns the latest version, fees, payable total and ETA.
@@ -136,27 +92,9 @@ With an order ID and its owner's bearer token, subscribe to `GET /api/orders/:or
 
 This example follows a client that connects immediately after placement. All updates travel over one Server-Sent Events (SSE) connection.
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant A as Twiggy API
-    participant DB as PostgreSQL
-    C->>A: GET /api/orders/:orderId/stream
-    A->>DB: Check session and order ownership
-    DB-->>A: Return order and placement time
-    A-->>C: PLACED
-    A-->>C: ACCEPTED at 15 seconds
-    alt User cancels before preparation
-        C->>A: Request cancellation
-        A->>DB: Verify eligibility and save cancellation
-        A-->>C: CANCELLED
-    else Delivery continues
-        A-->>C: PREPARING at 45 seconds
-        A-->>C: OUT_FOR_DELIVERY at 90 seconds
-        A-->>C: DELIVERED at 150 seconds
-    end
-    Note over C,A: Stream closes
-```
+![Live order updates through delivery or cancellation](docs/diagrams/tracking.png)
+
+[Mermaid source](docs/diagrams/tracking.mmd)
 
 ## Obtain a test token
 

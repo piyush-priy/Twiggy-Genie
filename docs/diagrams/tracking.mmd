@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant C as Client
+    participant A as Twiggy API
+    participant DB as PostgreSQL
+    C->>A: GET /api/orders/:orderId/stream
+    A->>DB: Check session and order ownership
+    DB-->>A: Return order and placement time
+    A-->>C: PLACED
+    A-->>C: ACCEPTED at 15 seconds
+    alt User cancels before preparation
+        C->>A: Request cancellation
+        A->>DB: Verify eligibility and save cancellation
+        A-->>C: CANCELLED
+    else Delivery continues
+        A-->>C: PREPARING at 45 seconds
+        A-->>C: OUT_FOR_DELIVERY at 90 seconds
+        A-->>C: DELIVERED at 150 seconds
+    end
+    Note over C,A: Stream closes

@@ -1,0 +1,17 @@
+flowchart TD
+    Search[Search restaurants and menus] --> Filter[Check diet, allergens, price and ETA]
+    Filter --> Cart[Add a matching dish to the cart]
+    Cart --> Preview[Show items, fees, total, address and ETA]
+    Preview --> Approve{User approves the total?}
+    Approve -->|Edit| Cart
+    Approve -->|No| Stop[Keep cart without placing an order]
+    Approve -->|Yes| Verify[Recheck the confirmation ID and cart]
+    Verify -->|Stale or expired| Preview
+    Verify -->|Valid| Total{"Total above ₹2,000?"}
+    Total -->|No| Place[Place one order and clear the cart]
+    Total -->|Yes| Challenge[Issue a challenge and show the total again]
+    Challenge --> Again{User confirms again?}
+    Again -->|No| Stop
+    Again -->|Yes| Check[Recheck the preview and challenge]
+    Check -->|Valid| Place
+    Place --> Track[Track delivery]

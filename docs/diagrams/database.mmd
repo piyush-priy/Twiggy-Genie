@@ -1,0 +1,12 @@
+erDiagram
+    USERS ||--o{ SESSIONS : starts
+    USERS ||--o{ CONVERSATIONS : owns
+    USERS ||--o| CARTS : owns
+    RESTAURANTS ||--o{ DISHES : offers
+    CARTS ||--o{ CART_ITEMS : contains
+    DISHES ||--o{ CART_ITEMS : appears_in
+    CARTS ||--o{ ORDER_PREVIEWS : generates
+    ORDER_PREVIEWS ||--o| ORDERS : authorizes
+    USERS ||--o{ ORDERS : places
+    ORDERS ||--o{ ORDER_ITEMS : contains
+    DISHES ||--o{ ORDER_ITEMS : appears_in

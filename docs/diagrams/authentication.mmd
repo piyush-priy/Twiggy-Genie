@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant C as Client
+    participant A as Twiggy API
+    participant DB as PostgreSQL
+    C->>A: POST /api/auth/signup
+    A->>A: Validate profile and hash password
+    A->>DB: Create user and save session token hash
+    DB-->>A: Confirm both writes
+    A-->>C: 201 Created with profile and token
+    C->>A: GET /api/me with bearer token
+    A->>DB: Find active session by token hash
+    alt Valid session
+        DB-->>A: Return the session owner's profile
+        A-->>C: 200 OK with profile
+    else Unknown, expired or revoked session
+        DB-->>A: No active session
+        A-->>C: 401 Unauthorized
+    end
