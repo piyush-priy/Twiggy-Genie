@@ -1,19 +1,15 @@
 import { config } from "dotenv";
 import { fileURLToPath } from "node:url";
-import express from "express";
-import cors from "cors";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { createApp } from "./app.js";
 
-config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
+config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)), quiet: true });
 
-const app = express();
+if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL in the root .env file");
+const client = postgres(process.env.DATABASE_URL, { connect_timeout: 5 });
+const app = createApp(drizzle(client));
 const port = Number(process.env.PORT ?? 4000);
-
-app.use(cors({ origin: process.env.APP_ORIGIN ?? "http://localhost:3000" }));
-app.use(express.json());
-
-app.get("/health", (_request, response) => {
-  response.json({ status: "ok", service: "twiggy-api" });
-});
 
 app.listen(port, () => {
   console.log(`Twiggy API listening on port ${port}`);

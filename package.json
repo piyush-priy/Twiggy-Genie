@@ -10,6 +10,10 @@
     "node": ">=20.9.0"
   },
   "scripts": {
+    "db:generate": "npm run db:generate -w @twiggy/api",
+    "db:migrate": "npm run db:migrate -w @twiggy/api",
+    "db:seed": "npm run db:seed -w @twiggy/api",
+    "db:check": "npm run db:check -w @twiggy/api",
     "dev": "concurrently -k -n api,web \"npm run dev -w @twiggy/api\" \"npm run dev -w @twiggy/web\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",

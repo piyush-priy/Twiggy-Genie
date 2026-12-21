@@ -2,7 +2,7 @@
 
 Twiggy is a proposed food ordering backend for six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP endpoint.
 
-**Project status** — Project scaffold. The API has a health endpoint and the web app has a starter page. The dataset is present. Commerce, MCP, Genie ordering, deployment, external client verification and evaluation results are pending.
+**Project status** — The API supports account creation, sessions, profile updates and evaluation tokens. The seeded catalogue, food safety checks and ETA functions are ready for commerce integration. The web app has a starter page. Commerce endpoints, MCP, Genie ordering and deployment are pending.
 
 ## Project documents
 
@@ -11,12 +11,38 @@ Twiggy is a proposed food ordering backend for six Indian cities. Genie is its w
 - [Technical specification](SPECS.md) defines data models, tool schemas, guardrails and grading.
 - [Implementation plan](IMPLEMENTATION_PLAN.md) tracks the build and verification tasks.
 
-## Planned local setup
+## Local setup
 
 1. Use Node.js 20+, npm and PostgreSQL. The planned stack uses TypeScript, Express, Drizzle, the MCP SDK, Next.js and the Vercel AI SDK.
 2. Download the [official dataset](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip). Copy `restaurants.json`, `dishes.json` and `intents.json` from `twiggy_genie_v1/` into `data/`. Preserve catalogue IDs.
 3. Copy `.env.example` to `.env` and configure the database and model provider when implementing those integrations. Keep credentials private.
-4. Run `npm install` and `npm run dev` to start the web scaffold at http://localhost:3000 and the API at http://localhost:4000/health. Use `npm run typecheck` and `npm run build` to verify the scaffold. Database migration, seeding and the evaluation runner are planned for subsequent phases.
+4. Run `npm install` and `npm run dev` to start the web scaffold at http://localhost:3000 and the API at http://localhost:4000/health. Use `npm run typecheck` and `npm run build` to verify the scaffold. The evaluation runner is planned for a later phase.
+
+## Local PostgreSQL
+
+Create an empty PostgreSQL database and set `DATABASE_URL` in the root `.env`. From the project root run these commands after installing dependencies.
+
+```powershell
+npm run db:migrate
+npm run db:seed
+npm run db:check
+```
+
+The seed transaction inserts or updates catalogue rows by ID. Repeating it restores the supplied catalogue values. The read-only check compares every row against the JSON and verifies all six city centroids. The source contains 430 dishes at spice level zero, so the schema accepts 0–5.
+
+Use `npm run db:generate` after editing the Drizzle schema. Review the generated SQL before applying it.
+
+## Accounts and sessions
+
+Run `npm test` after seeding. The HTTP test uses a temporary server and rolls back its database writes. Vitest skips that test if `DATABASE_URL` is missing. The food safety and ETA tests run independently.
+
+Send JSON to `POST /api/auth/signup` with email, password (8–256 characters), city, address, a confirmed location pin (`lat`, `lng`), diet, optional allergens and optional budget. Use email and password for `POST /api/auth/login`. Both return `{ token, user }`. Sessions expire after 24 hours.
+
+Use `Authorization: Bearer <token>` for the following requests.
+
+- `GET /api/me` reads the current profile.
+- `PATCH /api/me` accepts partial profile edits. Send both coordinates for a location edit and include an address when changing city. Each accepted update invalidates pending previews.
+- `POST /api/auth/logout` revokes the current session and returns HTTP 204.
 
 ## Obtain a test token
 
@@ -37,7 +63,7 @@ Invoke-RestMethod -Uri "$baseUrl/api/me" -Headers $headers
 
 The public `POST /api/eval/token` endpoint returns `{"token":"<opaque bearer token>"}`. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Each request creates a new user. Keep the returned token private.
 
-## Verify with MCP Inspector
+## Verify with MCP Inspector (planned)
 
 Select Streamable HTTP and connect to `http://localhost:4000/mcp` with the header `Authorization: Bearer <token>`. Inspect the advertised input and output schemas. Use the Bengaluru profile above for this walkthrough.
 
