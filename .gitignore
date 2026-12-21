@@ -1,0 +1,28 @@
+# Local planning documents
+/ARCHITECTURE.md
+/IMPLEMENTATION_PLAN.md
+/REQUIREMENTS.md
+/SPECS.md
+
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and local tooling
+*.log
+.vercel/
+.DS_Store
+Thumbs.db
+/evals/results.json
+/evals/traces/
