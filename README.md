@@ -2,7 +2,7 @@
 
 Twiggy is a proposed food ordering backend for six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP endpoint.
 
-**Project status** — The API supports account creation, sessions, profile updates and evaluation tokens. The seeded catalogue, food safety checks and ETA functions are ready for commerce integration. The web app has a starter page. Commerce endpoints, MCP, Genie ordering and deployment are pending.
+**Project status** — The API supports account creation, sessions, profile updates, evaluation tokens, commerce services and a live order stream. The web app has a starter page. MCP, Genie ordering and deployment are pending.
 
 ## Project documents
 
@@ -32,6 +32,25 @@ The seed transaction inserts or updates catalogue rows by ID. Repeating it resto
 
 Use `npm run db:generate` after editing the Drizzle schema. Review the generated SQL before applying it.
 
+### Phase 1 — How the tables connect
+
+Follow a dish from a restaurant's menu to a cart and then to a placed order. Each user can have one active cart. Each preview can produce at most one order.
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : starts
+    USERS ||--o{ CONVERSATIONS : owns
+    USERS ||--o| CARTS : owns
+    RESTAURANTS ||--o{ DISHES : offers
+    CARTS ||--o{ CART_ITEMS : contains
+    DISHES ||--o{ CART_ITEMS : appears_in
+    CARTS ||--o{ ORDER_PREVIEWS : generates
+    ORDER_PREVIEWS ||--o| ORDERS : authorizes
+    USERS ||--o{ ORDERS : places
+    ORDERS ||--o{ ORDER_ITEMS : contains
+    DISHES ||--o{ ORDER_ITEMS : appears_in
+```
+
 ## Accounts and sessions
 
 Run `npm test` after seeding. The HTTP test uses a temporary server and rolls back its database writes. Vitest skips that test if `DATABASE_URL` is missing. The food safety and ETA tests run independently.
@@ -43,6 +62,101 @@ Use `Authorization: Bearer <token>` for the following requests.
 - `GET /api/me` reads the current profile.
 - `PATCH /api/me` accepts partial profile edits. Send both coordinates for a location edit and include an address when changing city. Each accepted update invalidates pending previews.
 - `POST /api/auth/logout` revokes the current session and returns HTTP 204.
+
+### Phase 2 — From signup to a protected profile
+
+The client receives the original token. PostgreSQL stores a one-way hash of it. On each protected request, the API hashes the supplied token and looks up the matching session.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as Twiggy API
+    participant DB as PostgreSQL
+    C->>A: POST /api/auth/signup
+    A->>A: Validate profile and hash password
+    A->>DB: Create user and save session token hash
+    DB-->>A: Confirm both writes
+    A-->>C: 201 Created with profile and token
+    C->>A: GET /api/me with bearer token
+    A->>DB: Find active session by token hash
+    alt Valid session
+        DB-->>A: Return the session owner's profile
+        A-->>C: 200 OK with profile
+    else Unknown, expired or revoked session
+        DB-->>A: No active session
+        A-->>C: 401 Unauthorized
+    end
+```
+
+## Commerce walkthrough
+
+Run the commerce suite from the project root with PostgreSQL running and `DATABASE_URL` set.
+
+```powershell
+npm test -- apps/api/tests/commerce.test.ts --reporter=verbose
+```
+
+The integration tests create a temporary PostgreSQL schema, apply migrations, load the supplied catalogue and remove the schema afterward. The database role needs permission to create a schema. Look for ten passing tests. If the database URL is absent, only the simulator test runs in this file.
+
+The Commerce API consists of TypeScript functions called within the backend. Phase 4 will expose them through the authenticated MCP endpoint. Each function takes the database and authenticated user ID. The caller supplies only the tool arguments.
+
+### Phase 3 — From search to checkout
+
+The client asks for approval. The backend checks the cart and enforces the confirmation sequence. Editing the cart sends the user back through preview.
+
+```mermaid
+flowchart TD
+    Search[Search restaurants and menus] --> Filter[Check diet, allergens, price and ETA]
+    Filter --> Cart[Add a matching dish to the cart]
+    Cart --> Preview[Show items, fees, total, address and ETA]
+    Preview --> Approve{User approves the total?}
+    Approve -->|Edit| Cart
+    Approve -->|No| Stop[Keep cart without placing an order]
+    Approve -->|Yes| Verify[Recheck the confirmation ID and cart]
+    Verify -->|Stale or expired| Preview
+    Verify -->|Valid| Total{"Total above ₹2,000?"}
+    Total -->|No| Place[Place one order and clear the cart]
+    Total -->|Yes| Challenge[Issue a challenge and show the total again]
+    Challenge --> Again{User confirms again?}
+    Again -->|No| Stop
+    Again -->|Yes| Check[Recheck the preview and challenge]
+    Check -->|Valid| Place
+    Place --> Track[Track delivery]
+```
+
+1. `searchRestaurants` checks all filters on each dish. `getMenu` shows safe dishes by default. Both omit raw descriptions.
+2. `addToCart` sets the requested quantity. Zero removes a line. A failed swap leaves the cart intact. `viewCart` returns the latest version, fees, payable total and ETA.
+3. `previewOrder` snapshots the cart and address for ten minutes. Every edit invalidates earlier previews. A ₹343 dosa plus ₹40 delivery costs ₹383, so a ₹382 request cap rejects it.
+4. `placeOrder` verifies the snapshot and requires approval for a profile budget overrun. Above ₹2,000, the first eligible call returns a challenge. The client must ask again before submitting that challenge. Placement consumes the confirmation, saves the order and clears the cart together.
+5. `trackOrder` derives progress from elapsed seconds. Acceptance starts at 15, preparation at 45, dispatch at 90 and delivery at 150. `cancelOrder` simulates a full refund before preparation. The simulator uses accelerated timing independently of the delivery estimate in minutes.
+
+### Live order tracking
+
+With an order ID and its owner's bearer token, subscribe to `GET /api/orders/:orderId/stream`. The server sends an initial `order` event and checks for changes every second. It closes the stream at delivery, cancellation or session expiry. The concurrency test exercises this route over HTTP and verifies that a second user receives 404.
+
+This example follows a client that connects immediately after placement. All updates travel over one Server-Sent Events (SSE) connection.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as Twiggy API
+    participant DB as PostgreSQL
+    C->>A: GET /api/orders/:orderId/stream
+    A->>DB: Check session and order ownership
+    DB-->>A: Return order and placement time
+    A-->>C: PLACED
+    A-->>C: ACCEPTED at 15 seconds
+    alt User cancels before preparation
+        C->>A: Request cancellation
+        A->>DB: Verify eligibility and save cancellation
+        A-->>C: CANCELLED
+    else Delivery continues
+        A-->>C: PREPARING at 45 seconds
+        A-->>C: OUT_FOR_DELIVERY at 90 seconds
+        A-->>C: DELIVERED at 150 seconds
+    end
+    Note over C,A: Stream closes
+```
 
 ## Obtain a test token
 

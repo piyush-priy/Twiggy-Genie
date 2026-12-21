@@ -3,6 +3,7 @@ import cors from "cors";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { ZodError } from "zod";
 import { authRoutes } from "./routes/auth.js";
+import { trackingRoutes } from "./routes/tracking.js";
 
 const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) return next(error);
@@ -30,6 +31,7 @@ export function createApp(db: PostgresJsDatabase) {
     res.json({ status: "ok", service: "twiggy-api" });
   });
   app.use("/api", authRoutes(db));
+  app.use("/api/orders", trackingRoutes(db));
   app.use(handleError);
   return app;
 }
