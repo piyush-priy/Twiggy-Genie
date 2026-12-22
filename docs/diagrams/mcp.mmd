@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant C as MCP client
+    participant S as Twiggy API
+    participant DB as PostgreSQL
+    C->>S: POST /api/eval/token with profile
+    S->>DB: Create user and session
+    S-->>C: Bearer token
+    C->>S: Initialize and list tools with token
+    S-->>C: Eight tool schemas
+    loop Each tool call
+        C->>S: POST /mcp with bearer token
+        S->>DB: Look up active session
+        alt Missing or invalid session
+            S-->>C: 401 Unauthorized
+        else Authenticated
+            S->>S: Validate tool arguments
+            S->>DB: Run commerce rules for this user
+            DB-->>S: Result
+            S-->>C: Structured result or tool error
+        end
+    end

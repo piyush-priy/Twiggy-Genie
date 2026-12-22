@@ -2,7 +2,7 @@
 
 Twiggy is a proposed food ordering backend for six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP endpoint.
 
-**Project status** — The API supports account creation, sessions, profile updates, evaluation tokens, commerce services and a live order stream. The web app has a starter page. MCP, Genie ordering and deployment are pending.
+**Project status** — The API supports accounts, profiles, evaluation tokens, commerce services, live order tracking and eight authenticated MCP tools. The web app has a starter page. Genie ordering and deployment are pending.
 
 ## Project documents
 
@@ -70,7 +70,7 @@ npm test -- apps/api/tests/commerce.test.ts --reporter=verbose
 
 The integration tests create a temporary PostgreSQL schema, apply migrations, load the supplied catalogue and remove the schema afterward. The database role needs permission to create a schema. Look for ten passing tests. If the database URL is absent, only the simulator test runs in this file.
 
-The Commerce API consists of TypeScript functions called within the backend. Phase 4 will expose them through the authenticated MCP endpoint. Each function takes the database and authenticated user ID. The caller supplies only the tool arguments.
+The MCP server calls the Commerce API's TypeScript functions inside the same backend. Each function receives the database and authenticated user ID. The client supplies only the tool arguments.
 
 ### Phase 3 — From search to checkout
 
@@ -115,7 +115,25 @@ Invoke-RestMethod -Uri "$baseUrl/api/me" -Headers $headers
 
 The public `POST /api/eval/token` endpoint returns `{"token":"<opaque bearer token>"}`. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Each request creates a new user. Keep the returned token private.
 
-## Verify with MCP Inspector (planned)
+## Phase 4 — Verify with MCP Inspector
+
+![MCP client obtaining a token, discovering tools and making authenticated commerce requests](docs/diagrams/mcp.png)
+
+[Mermaid source](docs/diagrams/mcp.mmd)
+
+Start the backend with `npm run dev -w @twiggy/api`. Run the PowerShell token example above in a second terminal. In that same terminal, list the tools and check your cart with the official Inspector CLI.
+
+```powershell
+$mcpUrl = "$baseUrl/mcp"
+npx --yes @modelcontextprotocol/inspector@2.13.0 --cli $mcpUrl --transport http --header "Authorization: $($headers.Authorization)" --method tools/list
+npx --yes @modelcontextprotocol/inspector@2.13.0 --cli $mcpUrl --transport http --header "Authorization: $($headers.Authorization)" --method tools/call --tool-name view_cart
+```
+
+Expect eight input and output schemas and an empty cart for a fresh user. Use the same token for subsequent calls. Each request authenticates independently and PostgreSQL retains the user's cart. The stateless Streamable HTTP transport handles MCP messages through POST. Authenticated GET and DELETE return 405 because the server has no persistent MCP stream or transport session. Order tracking uses a separate SSE endpoint.
+
+Browser requests must originate from `APP_ORIGIN` or an exact origin in `MCP_ALLOWED_ORIGINS`. The CLI works with the default settings.
+
+Local verification used MCP Inspector CLI 2.13.0 to call all eight tools, check a second user's empty cart and confirm cancellation. Run `npm test -- apps/api/tests/mcp.test.ts` to repeat the SDK integration test with PostgreSQL. It also covers rejected orders, revoked access, high-value confirmation and delivery with simulated elapsed time.
 
 Select Streamable HTTP and connect to `http://localhost:4000/mcp` with the header `Authorization: Bearer <token>`. Inspect the advertised input and output schemas. Use the Bengaluru profile above for this walkthrough.
 
@@ -144,4 +162,4 @@ Intent 5 requests a dish absent from Pune. Intent 6 names a restaurant absent fr
 
 ## Release status
 
-Public GitHub repository, live Genie URL, Commerce API origin, HTTPS `/mcp` URL and external client verification are pending. Create the public repository after the brief unlocks. Replace planned commands with verified setup instructions before release.
+Local MCP Inspector verification passed. Public repository verification, the live Genie URL, Commerce API origin and HTTPS `/mcp` verification are pending.

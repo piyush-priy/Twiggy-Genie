@@ -4,6 +4,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { ZodError } from "zod";
 import { authRoutes } from "./routes/auth.js";
 import { trackingRoutes } from "./routes/tracking.js";
+import { mcpRoutes } from "./mcp/server.js";
 
 const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) return next(error);
@@ -32,6 +33,7 @@ export function createApp(db: PostgresJsDatabase) {
   });
   app.use("/api", authRoutes(db));
   app.use("/api/orders", trackingRoutes(db));
+  app.use("/mcp", mcpRoutes(db));
   app.use(handleError);
   return app;
 }
