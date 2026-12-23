@@ -23,15 +23,16 @@ const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   res.status(500).json({ error: "INTERNAL_ERROR" });
 };
 
-export function createApp(db: PostgresJsDatabase) {
+export function createApp(db: PostgresJsDatabase, enableEvaluation = false) {
   const app = express();
+  app.locals.enableEvaluation = enableEvaluation;
   app.disable("x-powered-by");
   app.use(cors({ origin: process.env.APP_ORIGIN ?? "http://localhost:3000" }));
   app.use(express.json({ limit: "64kb" }));
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "twiggy-api" });
   });
-  app.use("/api", authRoutes(db));
+  app.use("/api", authRoutes(db, enableEvaluation));
   app.use("/api/orders", trackingRoutes(db));
   app.use("/mcp", mcpRoutes(db));
   app.use(handleError);

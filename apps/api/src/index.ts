@@ -8,7 +8,7 @@ config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)), quiet: 
 
 if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL in the root .env file");
 const client = postgres(process.env.DATABASE_URL, { connect_timeout: 5 });
-const app = createApp(drizzle(client));
+const app = createApp(drizzle(client), process.env.TWIGGY_ENABLE_EVAL === "true");
 const port = Number(process.env.PORT ?? 4000);
 
 app.listen(port, () => {

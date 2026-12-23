@@ -18,7 +18,7 @@ it.skipIf(!process.env.DATABASE_URL)("serves the eight MCP tools over authentica
   const rollback = new Error("Discard simulated orders");
   try {
     await drizzle(pg).transaction(async tx => {
-      const server = createApp(tx).listen(0, "127.0.0.1");
+      const server = createApp(tx, true).listen(0, "127.0.0.1");
       const clients: Client[] = [];
       await once(server, "listening");
       try {
@@ -26,8 +26,8 @@ it.skipIf(!process.env.DATABASE_URL)("serves the eight MCP tools over authentica
         if (!address || typeof address === "string") throw new Error("Missing port");
         const base = "http://127.0.0.1:" + address.port;
         const url = new URL("/mcp", base);
-        async function connect() {
-          const response = await fetch(base + "/api/eval/token", {
+        async function connect(path = "/eval/token") {
+          const response = await fetch(base + "/api"+path, {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ city: "Bengaluru", diet: "veg", allergens: ["tree nuts"], budget: 500 }),
           });
@@ -58,6 +58,10 @@ it.skipIf(!process.env.DATABASE_URL)("serves the eight MCP tools over authentica
         }
         const a = await connect();
         const b = await connect();
+        const guest = await connect("/auth/guest");
+        await guest.call("add_to_cart", { dish_id:"D0001",quantity:1 });
+        await guest.call("preview_order", {}, "SIGN_IN_REQUIRED");
+        await guest.call("place_order", {confirmation_id:"stale-preview"}, "SIGN_IN_REQUIRED");
         expect((await fetch(url, { method: "POST", headers: { ...a.headers, Origin: "https://foreign.invalid" } })).status).toBe(403);
         const { tools } = await a.client.listTools();
         expect(tools.map(t => t.name).sort()).toEqual([
@@ -101,6 +105,21 @@ it.skipIf(!process.env.DATABASE_URL)("serves the eight MCP tools over authentica
         await tx.update(orders).set({ placed_at: new Date(Date.now() - 151000) })
           .where(eq(orders.id, String(second.order_id)));
         expect((await a.call("track_order", { order_id: second.order_id })).status).toBe("DELIVERED");
+        const history = async (headers: typeof a.headers) => {
+          const response = await fetch(base + "/api/orders", {headers});
+          expect(response.status).toBe(200);
+          return (await response.json()).orders;
+        };
+        expect(await history(b.headers)).toEqual([]);
+        const invoices = await history(a.headers);
+        expect(invoices).toHaveLength(2);
+        expect(invoices.find((o: {order_id:string})=>o.order_id===order_id)).toMatchObject({
+          status:"CANCELLED", subtotal:343, delivery_fee:40, total:383,
+          items:[{dish_id:"D0001",name:"Mysore Masala Dosa",quantity:1,unit_price:343,line_total:343}],
+        });
+        expect(invoices.find((o: {order_id:string})=>o.order_id===second.order_id)).toMatchObject({
+          status:"DELIVERED", delivery_fee:0, total:2058, items:[{quantity:6,line_total:2058}],
+        });
         await fetch(base + "/api/auth/logout", { method: "POST", headers: a.headers });
         expect((await fetch(url, { method: "POST", headers: a.headers })).status).toBe(401);
       } finally {

@@ -4,6 +4,6 @@ import path from "node:path";
 
 config({ path: path.resolve(process.cwd(), "../../.env") });
 
-const nextConfig: NextConfig = {};
+const nextConfig: NextConfig = { devIndicators: false };
 
 export default nextConfig;

@@ -1,0 +1,23 @@
+sequenceDiagram
+    actor User
+    participant Genie
+    participant MCP as Twiggy MCP
+    User->>Genie: Find me the best Gulab Jamun
+    Genie->>MCP: Search restaurants and check safe menus
+    MCP-->>Genie: Eligible dishes with ratings and prices
+    Genie->>Genie: Rank by dish rating, then lower price
+    Genie->>MCP: Read cart and add the best match
+    MCP-->>Genie: Updated cart
+    Genie-->>User: Show selected dish and total
+    User->>Genie: Something cheaper?
+    Genie->>MCP: Check menus for the same dish
+    Genie-->>User: Show cheaper servings and keep the cart
+    User->>Genie: Add the one for ₹124
+    Genie->>MCP: Recheck options and current cart
+    alt One matching choice and safe to replace
+        Genie->>MCP: Swap both dish IDs in one cart update
+        MCP-->>Genie: Updated cart with original quantity
+        Genie-->>User: Show replacement and new total
+    else Ambiguous or incompatible selection
+        Genie-->>User: Ask for clarification and keep the cart
+    end

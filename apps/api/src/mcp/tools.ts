@@ -15,7 +15,7 @@ function failure(error_code: string, message: string, details?: unknown): CallTo
   return { isError: true, content: [{ type: "text", text: JSON.stringify({ error_code, message, details }) }] };
 }
 
-export function registerTools(server: McpServer, db: Database, userId: string) {
+export function registerTools(server: McpServer, db: Database, userId: string, canCheckout: boolean) {
   function register<T extends z.ZodRawShape>(
     name: string, description: string, inputSchema: z.ZodObject<T, "strict">,
     outputSchema: z.AnyZodObject,
@@ -23,6 +23,9 @@ export function registerTools(server: McpServer, db: Database, userId: string) {
   ) {
     server.registerTool(name, { description, inputSchema, outputSchema }, async (args): Promise<CallToolResult> => {
       try {
+        if (!canCheckout && (name === "preview_order" || name === "place_order")) {
+          return failure("SIGN_IN_REQUIRED", "Sign in or create an account before checkout.");
+        }
         const result = await execute(args);
         const structuredContent = outputSchema.parse(result);
         return { structuredContent, content: [{ type: "text", text: JSON.stringify(structuredContent) }] };
@@ -43,7 +46,7 @@ export function registerTools(server: McpServer, db: Database, userId: string) {
     "List safe dishes for a restaurant ID. Set safe_only to false to inspect dietary warnings.",
     menuInput, menuOutput, input => getMenu(db, userId, input));
   register("add_to_cart",
-    "Set absolute quantity, or zero to remove. Pass request constraints here. Use expected_cart_version for edits. Get approval before replacing a restaurant.",
+    "Set absolute quantity, or zero to remove. For one restaurant use additional_items (up to 11 more dishes) or paired_item. Use distinct dish IDs with positive absolute quantities. All lines succeed or none do. Pass expected_restaurant_id, constraints and expected_cart_version for edits. Only after explicit user approval, approved_max_spice can raise this cart's spice ceiling to a single new dish's exact level. Get approval before replacing a restaurant.",
     cartInput, cartOutput, input => addToCart(db, userId, input));
   register("view_cart",
     "Read the signed-in user's cart, version, totals and ETA.",

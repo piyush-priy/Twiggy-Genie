@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor User
+    participant Web as Genie web app
+    participant AI as Gemini
+    participant API as Twiggy MCP
+    User->>Web: Find a spicy veg dosa under ₹400
+    Web->>AI: Interpret the search
+    AI-->>Web: Dish, diet, spice and price filters
+    Web->>API: search_restaurants, get_menu
+    API-->>Web: Matching dishes, prices and ETAs
+    Web-->>User: Show choices and tool activity
+    loop Add or edit a dish
+        User->>Web: Add the second one / Make it two
+        Web->>API: view_cart
+        API-->>Web: Items and cart version
+        Web->>API: add_to_cart with quantity and version
+        API-->>Web: Updated cart and total
+        Web-->>User: Update the live cart
+    end
+    User->>Web: Place my order
+    Web->>API: preview_order
+    API-->>Web: Checked total and confirmation ID
+    Web-->>User: Show cart and ask for approval
+    User->>Web: Yes
+    Web->>API: place_order with confirmation ID
+    opt Total above ₹2,000
+        API-->>Web: Require a second confirmation
+        Web-->>User: Ask again with the total
+        User->>Web: Confirm again
+        Web->>API: place_order with both IDs
+    end
+    API-->>Web: Order ID and status
+    Web-->>User: Show order and live updates

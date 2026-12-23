@@ -5,17 +5,22 @@ import { checkDish } from "./guardrails.js";
 import { estimateEta } from "./eta.js";
 import {
   amount, CommerceError, constraints, type Database, dietaryProfile, getProfile,
-  limitViolation, priceSummary, publicRestaurant, tighten,
+  limitViolation, priceSummary, publicRestaurant, spice, tighten,
 } from "./commerce.js";
 
 const dishId = z.string().regex(/^D\d{4}$/);
+const extraLine = z.object({ dish_id: dishId, quantity: amount.min(1) }).strict();
 export const cartInput = z.object({
   dish_id: dishId,
   quantity: amount,
+  approved_max_spice: spice.optional(),
+  paired_item: extraLine.optional(),
+  additional_items: z.array(extraLine).min(1).max(11).optional(),
   replace_cart: z.boolean().optional(),
   swap_out_dish_id: dishId.optional(),
   constraints: constraints.optional(),
   expected_cart_version: amount.optional(),
+  expected_restaurant_id: z.string().regex(/^R\d{3}$/).optional(),
 }).strict();
 
 export async function lockCart(tx: Database, userId: string) {
@@ -93,6 +98,16 @@ export function viewCart(db: Database, userId: string) {
 
 export async function addToCart(db: Database, userId: string, input: z.infer<typeof cartInput>) {
   const edit = cartInput.parse(input);
+  const extras = edit.additional_items ?? (edit.paired_item ? [edit.paired_item] : []);
+  if (edit.approved_max_spice !== undefined && (!edit.quantity || extras.length || edit.swap_out_dish_id ||
+    edit.replace_cart || edit.expected_cart_version === undefined || !edit.expected_restaurant_id)) {
+    throw new CommerceError("INVALID_EDIT");
+  }
+  if (extras.length && (!edit.quantity || edit.swap_out_dish_id || edit.replace_cart ||
+    (edit.additional_items && edit.paired_item) ||
+    new Set([edit.dish_id, ...extras.map(line => line.dish_id)]).size !== extras.length + 1)) {
+    throw new CommerceError("INVALID_EDIT");
+  }
   return db.transaction(async tx => {
     const state = await lockCart(tx, userId);
     const { cart, quantities } = state;
@@ -107,14 +122,30 @@ export async function addToCart(db: Database, userId: string, input: z.infer<typ
       if (edit.swap_out_dish_id && !quantities.delete(edit.swap_out_dish_id)) {
         throw new CommerceError("ITEM_NOT_FOUND");
       }
-      const [target] = await tx.select().from(dishes).where(eq(dishes.id, edit.dish_id)).for("share");
+      const [target] = await tx.select({ restaurant_id: dishes.restaurant_id, city: restaurants.city, spice: dishes.spice_level })
+        .from(dishes).innerJoin(restaurants, eq(restaurants.id, dishes.restaurant_id))
+        .where(eq(dishes.id, edit.dish_id)).for("share");
       if (!target) throw new CommerceError("DISH_NOT_FOUND");
+      if (edit.expected_restaurant_id && edit.expected_restaurant_id !== target.restaurant_id) {
+        throw new CommerceError("RESTAURANT_MISMATCH");
+      }
+      // Check the destination before offering to replace an otherwise valid cart.
+      if (target.city !== state.user.city) throw new CommerceError("CITY_MISMATCH");
       if (cart.restaurant_id && cart.restaurant_id !== target.restaurant_id) {
         if (!edit.replace_cart) throw new CommerceError("DIFFERENT_RESTAURANT_IN_CART");
         quantities.clear();
       }
+      if (edit.approved_max_spice !== undefined) {
+        // Only this cart's upper spice bound can change. Recheck every other constraint below.
+        if (cart.restaurant_id !== target.restaurant_id || state.limits.max_spice === undefined ||
+          target.spice <= state.limits.max_spice || target.spice !== edit.approved_max_spice ||
+          quantities.has(edit.dish_id)) throw new CommerceError("INVALID_EDIT");
+        state.limits.max_spice = target.spice;
+      }
       state.limits = tighten(state.limits, edit.constraints);
       quantities.set(edit.dish_id, edit.quantity);
+      // Validate the entire meal before saving any lines or invalidating a preview.
+      for (const line of extras) quantities.set(line.dish_id, line.quantity);
     }
     const summary = await summarize(tx, state, edit.quantity > 0);
     await saveCart(tx, state, summary.restaurant?.id ?? null);

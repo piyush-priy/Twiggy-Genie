@@ -1,0 +1,32 @@
+sequenceDiagram
+    actor User
+    participant Web as Genie
+    participant MCP as Twiggy MCP
+    participant DB as PostgreSQL
+    User->>Web: Add one Dal Makhani and two Jeera Rice
+    Web->>Web: Identify each dish and quantity
+    Web->>MCP: view_cart
+    MCP-->>Web: Restaurant, items, limits and version
+    opt Empty cart
+        Web->>MCP: search_restaurants
+        MCP-->>Web: Eligible restaurants
+    end
+    Web->>MCP: get_menu with diet and allergy filters
+    MCP-->>Web: Eligible dishes and prices
+    alt One menu can supply every item
+        Web->>Web: Add increments to existing quantities
+        Web->>MCP: add_to_cart with all lines and version
+        MCP->>DB: Lock cart and read current menu prices
+        MCP->>MCP: Validate every dish and the full total
+        alt All checks pass
+            MCP->>DB: Save all lines in one transaction
+            MCP-->>Web: Updated cart and version
+            Web-->>User: Show the full cart and total
+        else A check fails
+            MCP->>DB: Roll back the edit
+            MCP-->>Web: Reason for rejection
+            Web-->>User: Explain why the cart stayed unchanged
+        end
+    else No compatible menu
+        Web-->>User: Explain which dish needs changing
+    end

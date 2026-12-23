@@ -64,6 +64,83 @@ describe.skipIf(!process.env.DATABASE_URL)("PostgreSQL commerce", () => {
   }
   const dosa = { dish_id: "D0001", quantity: 1 };
 
+  it("raises only the spice ceiling for this cart, keeps peanut exclusions and invalidates the old preview", async () => {
+    const {id} = await account(2000);
+    const limits = {max_spice:2, exclude_allergens:["peanut"], max_total:1800};
+    const cart = await addToCart(db,id,{dish_id:"D0005",quantity:1,constraints:limits});
+    const preview = await previewOrder(db,id);
+    const edit = {...dosa,expected_cart_version:cart.cart_version,expected_restaurant_id:"R001"};
+    await expect(addToCart(db,id,{...edit,constraints:{max_spice:4}})).rejects.toThrow("SPICE_VIOLATION");
+    await expect(addToCart(db,id,{...edit,approved_max_spice:5})).rejects.toThrow("INVALID_EDIT");
+    const changed = await addToCart(db,id,{...edit,approved_max_spice:4});
+    expect(changed.constraints).toEqual({...limits,max_spice:4});
+    await expect(addToCart(db,id,{...edit,approved_max_spice:4})).rejects.toThrow("CART_CHANGED");
+    await expect(addToCart(db,id,{dish_id:"D0010",quantity:1})).rejects.toThrow("ALLERGEN_VIOLATION");
+    await expect(placeOrder(db,id,{confirmation_id:preview.confirmation_id})).rejects.toThrow("PREVIEW_STALE");
+    const fresh = await previewOrder(db,id);
+    await placeOrder(db,id,{confirmation_id:fresh.confirmation_id});
+    expect((await viewCart(db,id)).constraints).toEqual({});
+  });
+
+  it("commits a multi-item meal once and rolls back the whole edit on failure", async () => {
+    const { id } = await account();
+    const before = await viewCart(db, id);
+    const menu = await getMenu(db, id, { restaurant_id: "R001" });
+    const extras = menu.dishes.filter(d => d && d.id !== dosa.dish_id).slice(0,3)
+      .map((d,i) => ({ dish_id: d!.id, quantity: i === 1 ? 2 : 1 }));
+    const batch = { ...dosa, additional_items: extras, expected_cart_version: before.cart_version };
+    await expect(addToCart(db, id, { ...batch, additional_items: [...extras, { dish_id: "D0003", quantity: 1 }] }))
+      .rejects.toThrow("ALLERGEN_VIOLATION");
+    await expect(addToCart(db, id, { ...batch, constraints: { max_total: 300 } })).rejects.toThrow("BUDGET_EXCEEDED");
+    await expect(addToCart(db, id, { ...batch, additional_items: [...extras, dosa] })).rejects.toThrow("INVALID_EDIT");
+    expect(await viewCart(db, id)).toEqual(before);
+    const saved = await addToCart(db, id, batch);
+    expect(saved.items).toHaveLength(4);
+    expect(saved.item_count).toBe(5);
+    expect(saved.cart_version).toBe(before.cart_version + 1);
+    await expect(addToCart(db, id, batch)).rejects.toThrow("CART_CHANGED");
+  });
+
+  it("rejects a dish from the wrong branch before changing the cart", async () => {
+    const { id } = await account();
+    const before = await viewCart(db, id);
+    await expect(addToCart(db, id, { ...dosa, expected_restaurant_id: "R009" }))
+      .rejects.toMatchObject({ code: "RESTAURANT_MISMATCH" });
+    expect(await viewCart(db, id)).toEqual(before);
+  });
+
+  it("saves both dishes in one revision or neither if a dish fails validation", async () => {
+    const { id } = await account();
+    const before = await viewCart(db, id);
+    const pair = (dish_id: string) => addToCart(db, id, {
+      ...dosa, paired_item: { dish_id, quantity: 1 }, expected_cart_version: before.cart_version,
+    });
+    await expect(pair("D0003")).rejects.toMatchObject({ code: "ALLERGEN_VIOLATION" });
+    expect(await viewCart(db, id)).toEqual(before);
+    expect(await pair("D0005")).toMatchObject({ item_count: 2, cart_version: before.cart_version + 1 });
+  });
+
+  it("permits browsing but blocks cross-city cart edits, previews and placement after a move", async () => {
+    const { id } = await account();
+    await addToCart(db, id, dosa);
+    const { confirmation_id } = await previewOrder(db, id);
+    await db.update(users).set({ city: "Pune", address: "Main Road, Pune", lat: 18.51, lng: 73.87 })
+      .where(eq(users.id, id));
+    const menu = await getMenu(db, id, { restaurant_id: "R001" });
+    expect(menu.restaurant.city).toBe("Bengaluru");
+    expect(menu.dishes.length).toBeGreaterThan(0);
+    await expect(addToCart(db, id, { ...dosa, quantity: 2 })).rejects.toThrow("CITY_MISMATCH");
+    await expect(previewOrder(db, id)).rejects.toThrow("CITY_MISMATCH");
+    await expect(placeOrder(db, id, { confirmation_id })).rejects.toThrow("CITY_MISMATCH");
+    await addToCart(db, id, { ...dosa, quantity: 0 });
+    const local = await addToCart(db, id, { dish_id: "D0101", quantity: 1 });
+    expect(local.restaurant?.city).toBe("Pune");
+    await expect(addToCart(db, id, { ...dosa, replace_cart: true })).rejects.toThrow("CITY_MISMATCH");
+    expect((await viewCart(db, id)).restaurant?.city).toBe("Pune");
+    const preview = await previewOrder(db, id);
+    expect((await placeOrder(db, id, {confirmation_id: preview.confirmation_id})).status).toBe("PLACED");
+  });
+
   it("searches and filters on one dish, annotates menus and excludes injected descriptions", async () => {
     const { id } = await account();
     const result = await searchRestaurants(db, id, { query: "chaat hub 1", cuisine: "south",
@@ -237,6 +314,19 @@ describe.skipIf(!process.env.DATABASE_URL)("PostgreSQL commerce", () => {
       server.close();
     }
   }, 10000);
+
+  it.each([[25, "ACCEPTED"], [50, "PREPARING"]] as const)("checks cancellation at %i seconds", async (seconds, status) => {
+    const { id } = await account();
+    await addToCart(db, id, dosa);
+    const { confirmation_id } = await previewOrder(db, id);
+    const result = await placeOrder(db, id, { confirmation_id });
+    if (result.status !== "PLACED") throw new Error("Expected placement");
+    const order_id = result.order_id;
+    await db.update(orders).set({ placed_at: new Date(Date.now() - seconds * 1000) }).where(eq(orders.id, order_id));
+    expect((await trackOrder(db, id, { order_id })).status).toBe(status);
+    if (status === "ACCEPTED") expect((await cancelOrder(db, id, { order_id })).status).toBe("CANCELLED");
+    else await expect(cancelOrder(db, id, { order_id })).rejects.toThrow("ORDER_NOT_CANCELLABLE");
+  });
 
   it("rejects late cancellation even without prior tracking", async () => {
     const { id } = await account();

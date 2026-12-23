@@ -36,8 +36,9 @@ export function tokenHash(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function issueSession(db: PostgresJsDatabase, userId: string) {
-  const token = "twg_" + randomBytes(32).toString("base64url");
+export async function issueSession(db: PostgresJsDatabase, userId: string, evaluation = false) {
+  // The entire token, including the evaluation marker, is authenticated by the stored hash.
+  const token = (evaluation ? "twg_eval_" : "twg_") + randomBytes(32).toString("base64url");
   await db.insert(sessions).values({
     user_id: userId,
     token_hash: tokenHash(token),
@@ -46,12 +47,12 @@ export async function issueSession(db: PostgresJsDatabase, userId: string) {
   return token;
 }
 
-export function createAccount(db: PostgresJsDatabase, values: typeof users.$inferInsert) {
+export function createAccount(db: PostgresJsDatabase, values: typeof users.$inferInsert, evaluation = false) {
   return db.transaction(async tx => {
     const [user] = await tx.insert(users).values(values)
       .onConflictDoNothing({ target: users.email }).returning(profileColumns);
     if (!user) return null;
-    const token = await issueSession(tx, user.id);
+    const token = await issueSession(tx, user.id, evaluation);
     return { user, token };
   });
 }
