@@ -77,6 +77,9 @@ it("does not search for a silent recording", async () => {
 
 it("recovers a malformed structured voice response by transcribing before acting", async () => {
   stubs.model.mockRejectedValueOnce(new Error("invalid structured response"));
+  stubs.model.mockResolvedValueOnce({
+    object: { action: "search", query: "", cuisine: "", savoury: true, limits: { max_spice: 2 } },
+  });
   stubs.transcribe.mockResolvedValueOnce({ text: "Show me something less spicy and savoury" });
   const response = await POST(voiceRequest());
   expect(await response.text()).toContain("Show me something less spicy and savoury");

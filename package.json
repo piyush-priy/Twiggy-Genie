@@ -10,6 +10,9 @@
     "node": ">=20.9.0"
   },
   "scripts": {
+    "eval": "node evals/run.mjs",
+    "eval:report": "node evals/report.mjs",
+    "eval:conversations": "node evals/conversations.mjs && node evals/conversation-report.mjs",
     "db:generate": "npm run db:generate -w @twiggy/api",
     "db:migrate": "npm run db:migrate -w @twiggy/api",
     "db:seed": "npm run db:seed -w @twiggy/api",

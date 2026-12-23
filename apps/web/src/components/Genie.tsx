@@ -76,11 +76,11 @@ const cuisines = [
   ["Street Food", "Pav Bhaji"],
   ["Desserts", "Gulab Jamun"],
 ];
-const prompts = [
-  ["🔥", "Something spicy"],
-  ["💸", "Under ₹300"],
-  ["⚡", "In 30 min"],
-  ["🍨", "Sweet treats"],
+const prompts: [string, string, { limits?: Limits; cuisine?: string }][] = [
+  ["🔥", "Something spicy", { limits: { min_spice: 4 } }],
+  ["💸", "Under ₹300", { limits: { max_total: 300 } }],
+  ["⚡", "In 30 min", { limits: { max_eta: 30 } }],
+  ["🍨", "Sweet treats", { cuisine: "Desserts" }],
 ];
 const complete = (status: string) => ["DELIVERED", "CANCELLED"].includes(status);
 
@@ -248,7 +248,7 @@ export function Genie() {
     localStorage.setItem(key + ":saved", JSON.stringify(next));
   }
 
-  async function ask(value: string, audio?: Blob) {
+  async function ask(value: string, audio?: Blob, preset?: { cuisine?: string; limits?: Limits }) {
     const query = value.trim();
     if ((!query && !audio) || busy || !user || !data) return;
     showDirectory(false);
@@ -317,12 +317,18 @@ export function Genie() {
       const cartSpice = data.cart.constraints?.max_spice;
       const context = {
         spiceOffer,
+        preset,
+        cartLines: data.cart.items.map(({ name, quantity }) => ({ name, quantity })),
+        cartRestaurant: data.cart.restaurant?.name,
+        lastReply: chat.at(-1)?.question,
         chatLimits:
           cartSpice === undefined ? previousLimits : { ...previousLimits, max_spice: cartSpice },
         lastSearch: results[0]?.search,
         previousChoice,
         pendingAdd: chat.at(-1)?.pendingAdd,
-        choices: choices.map(({ id, name, restaurantId, limits }) => ({
+        choices: choices.map(({ id, name, restaurantId, limits, price, restaurant }) => ({
+          price,
+          restaurant,
           id,
           name,
           restaurantId,
@@ -359,6 +365,7 @@ export function Genie() {
         pending = lines.pop() ?? "";
         for (const line of lines) {
           const event = JSON.parse(line);
+          if (event.usage) continue;
           if (event.transcript) {
             next = [...chat, { text: event.transcript, from: "me" }];
             setChat(next);
@@ -382,7 +389,17 @@ export function Genie() {
               trace.push({ name: "preview_order", detail: "₹" + bill.total });
               setData({ ...data, cart: bill });
               setChatReview(bill);
-              respond(reviewText(bill, user.budget));
+              setChat([
+                ...next,
+                {
+                  from: "genie",
+                  text: reviewText(bill, user.budget),
+                  trace: [...trace],
+                  dishes: event.dishes,
+                  search: event.search,
+                },
+              ]);
+              setWaiting(false);
             } catch (error) {
               respond(
                 error instanceof RequestError
@@ -398,6 +415,8 @@ export function Genie() {
             dishes: event.dishes,
             search: event.search,
             pendingAdd: event.pendingAdd,
+            question:
+              event.kind === "clarify" || event.pendingAdd ? event.text?.slice(0, 600) : undefined,
             trace: [...trace],
           };
           const updated = [...next, reply];
@@ -605,7 +624,11 @@ export function Genie() {
         <section className="cuisines">
           <h4>Browse cuisines</h4>
           {cuisines.map(([label, photo]) => (
-            <button key={label} disabled={busy} onClick={() => void ask(label!)}>
+            <button
+              key={label}
+              disabled={busy}
+              onClick={() => void ask(label!, undefined, { cuisine: label })}
+            >
               <Photo name={photo!} />
               {label}
             </button>
@@ -695,8 +718,12 @@ export function Genie() {
                     </div>
                   </div>
                   <div className="prompts">
-                    {prompts.map(([icon, title]) => (
-                      <button key={title} disabled={busy || !user} onClick={() => void ask(title!)}>
+                    {prompts.map(([icon, title, preset]) => (
+                      <button
+                        key={title}
+                        disabled={busy || !user}
+                        onClick={() => void ask(title!, undefined, preset)}
+                      >
                         <span>{icon}</span>
                         {title}
                       </button>

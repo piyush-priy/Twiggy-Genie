@@ -101,6 +101,7 @@ export type SearchContext = {
   alternatives?: boolean;
 };
 export type Message = {
+  question?: string;
   text: string;
   from: "me" | "genie";
   dishes?: Dish[];

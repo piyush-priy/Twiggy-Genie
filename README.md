@@ -2,7 +2,7 @@
 
 Twiggy is a proposed food ordering backend for six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP endpoint.
 
-**Project status** — The API supports accounts, profiles, evaluation tokens, commerce services, live order tracking and eight authenticated MCP tools. Genie supports search, cart edits and checkout through chat or buttons. Evaluations and deployment are pending.
+**Project status** — The API supports accounts, profiles, evaluation tokens, commerce services, live order tracking and eight authenticated MCP tools. Genie supports search, cart edits and checkout through chat or buttons. [All 40 sample cases have been evaluated](#evaluation-results). Deployment is pending.
 
 ## Project documents
 
@@ -15,7 +15,7 @@ Twiggy is a proposed food ordering backend for six Indian cities. Genie is its w
 
 1. Use Node.js 20.9+, npm and PostgreSQL. The stack uses TypeScript, Express, Drizzle, the MCP SDK, Next.js and the Vercel AI SDK.
 2. Download the [official dataset](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip). Copy `restaurants.json`, `dishes.json` and `intents.json` from `twiggy_genie_v1/` into `data/`. Preserve catalogue IDs.
-3. Copy `.env.example` to `.env`. Set `DATABASE_URL` and add `GOOGLE_GENERATIVE_AI_API_KEY` for free-text searches. Keep credentials private. The quick picks and cuisine buttons also work without a model key.
+3. Copy `.env.example` to `.env`. Set `DATABASE_URL` and add `GOOGLE_GENERATIVE_AI_API_KEY` for natural-language chat. Keep credentials private. The quick picks and cuisine buttons also work without a model key.
 4. Run `npm install`, follow the PostgreSQL steps below, then run `npm run dev`. Open [Genie](http://localhost:3000) and check [API health](http://localhost:4000/health). Use `npm run typecheck` and `npm run build` to verify the project.
 
 ## Local PostgreSQL
@@ -201,7 +201,17 @@ The MCP tool `add_to_cart` accepts up to 12 distinct dishes per call. The first 
 
 ![How Genie checks and saves a meal in one cart update](docs/diagrams/meal.png)
 
-If a single extra dish is unavailable at the current spice limit, Genie checks the same restaurant for the mildest eligible version above that limit. It keeps the other filters, including peanut exclusions. Genie shows the price and proposed spice change. “I can handle that” repeats the question. Type “yes” to change the limit for this cart and add the dish, or “no” to leave it unchanged. The offer expires after five minutes or a cart change. Placing an order still needs its own preview and approval.
+If a single extra dish is unavailable at the current spice limit, Genie checks the same restaurant for the mildest eligible version above that limit. It keeps the other filters, including peanut exclusions. Genie shows the price and proposed spice change. The offer expires after five minutes or a cart change. Placing an order requires a separate preview and explicit confirmation.
+
+For a pending spice offer, Genie handles a plain “yes” or “no” directly. For other wording Gemini interprets the reply in the context of the current and proposed spice levels. A clear acceptance can only apply the exact signed cart edit. A refusal leaves the cart unchanged. Ambiguity or a model failure prompts another question. An independent request returns to the regular conversation flow. This classifier cannot place an order.
+
+The default test suite uses simulated model responses. To check how the configured Gemini model interprets free-form replies, run these commands in PowerShell from the repository root. Live calls may incur charges.
+
+```powershell
+$env:GENIE_LIVE_EVAL = '1'
+npm test -- apps/web/tests/spice.live.test.ts --reporter=verbose
+Remove-Item Env:GENIE_LIVE_EVAL
+```
 
 ### Reviewing and placing an order
 
@@ -209,9 +219,11 @@ If a single extra dish is unavailable at the current spice limit, Genie checks t
 2. Say “Make it two” to set the quantity to two, or “Add one more” to increase it by one. With multiple dishes, name the dish you want to change. You can also say “Remove it” or “Show my cart”.
 3. Type “Place my order”. Review the items, fees, total, delivery address and ETA. Type “no” to stop and keep the cart, or “yes” to approve. A change requires a fresh preview. Above ₹2,000, Genie asks for a second “yes”.
 
-Genie handles common follow-ups locally on the web server. For other phrasing it sends the request and up to five previous user messages to Gemini. The model suggests an action and filters. Genie reads the current cart with `view_cart` and sends the new quantities and cart version to `add_to_cart`. For a pair, the optional `paired_item` lets the server validate and save both lines together. If either fails, the cart stays unchanged. The version prevents overwriting a more recent edit. The server enforces diet, allergies, delivery city and explicit spending limits. A default budget triggers a warning. The model never receives the session token or confirmation IDs. Only the separate approval flow calls `place_order`.
+Gemini interprets free-form requests using up to five previous user messages, displayed options in order, the current restaurant, cart lines and the last clarification or pending selection. It returns a structured action, the relevant items and filters, and a separate decision about whether to show checkout. Multi-item additions carry a quantity per dish. A dish search keeps one option per restaurant for each dish so a user can compare branches and select a result by position.
 
-Set `GENIE_MODEL` in the root `.env` to choose a Gemini model and restart the web server. If `gemini-2.5-flash` responds with HTTP 404, Genie retries the search with `gemini-3.5-flash-lite`. Provider usage may incur charges.
+Genie checks the current cart with `view_cart` before editing. It sends the new quantities and cart version to `add_to_cart` so an older request cannot overwrite a newer edit. The server enforces diet, allergies, delivery city and explicit spending limits. A default budget triggers a warning. Gemini never receives the session token or confirmation IDs. Only an explicit approval of the latest valid preview can trigger `place_order`.
+
+Set `GENIE_MODEL` in the root `.env` to choose a Gemini model and restart the web server. If `gemini-2.5-flash` responds with HTTP 404, the chat interpreter switches to `gemini-3.5-flash-lite` for 30 minutes in that server process. It can retry text interpretation once for malformed output, an HTTP 408 or a provider server error before calling any commerce tools. Provider usage may incur charges.
 
 ### Voice input
 
@@ -229,13 +241,68 @@ Open **My orders** and select **View invoice**. The authenticated `GET /api/orde
 
 ## Evaluation results
 
-Planned command: `npm run eval`. Run all 40 supplied cases by default and at least 25 for any published benchmark. Report actual values from `evals/results.json` and record the model, date, pricing, sample IDs, untestable cases and client version.
+On 23 December 2026 the local runner tested IDs 1–40 from [the supplied dataset](data/intents.json) through Genie's chat API, using Gemini 3.5 Flash-Lite, Node 24.4.1 and MCP TypeScript SDK 1.32.3. The 40 profiles and requests include 13 distinct messages. [View individual outcomes and evidence](evals/REPORT.md).
 
 | Run | Task success | Constraint violations | Mean MCP calls | Mean latency (s) | Estimated cost (USD) |
 | --- | --- | --- | --- | --- | --- |
-| Pending implementation | — | — | — | — | — |
+| Previous run | 33/40 (82.5%) | 0 detected | 2.925 | 3.87 | $0.01308 |
+| Conversation state update | 29/40 (72.5%) | 0 detected | 2.450 | 2.76 | $0.01213 |
 
-Intent 5 requests a dish absent from Pune. Intent 6 names a restaurant absent from the catalogue. Keep these cases visible in the report. Record supplemental high-value and injection tests separately.
+The previous runner started cases five seconds apart. It passed 27 cases directly and six after retrying on fresh accounts. The updated runner starts chat requests at least 13 seconds apart, including follow-ups. It waits 65 seconds after a confirmed HTTP 429 and allows a single retry only before there is evidence of a tool call, model usage or cart action. Neither updated suite reported a 429. The different retry policies and live model variability limit direct comparisons.
+
+Latency excludes setup, deliberate runner waits and verification. The [standard text rates](https://ai.google.dev/gemini-api/docs/pricing) used here are $0.30 per million input tokens and $2.50 per million output tokens. The estimate covers reported usage only, excluding unreported attempts and free credits.
+
+**What happened in the updated sample run**
+
+- **1** — In Bengaluru the fastest eligible spicy vegetarian dish without peanuts under the spending limit took an estimated 43 minutes. The request allowed 30.
+- **5, 15 and 29** — Open menus had no paneer biryani in Pune or chicken biryani in Delhi or Pune.
+- **20 and 34** — Mumbai and Hyderabad had no eligible dessert under ₹150. The grader keeps unavailable requests as failures when a match was expected.
+- **2** — Genie suggested Jain dishes but missed the requested preview.
+- **13, 18, 35 and 39** — These returned processing errors before any recorded tool call. The trace doesn't identify their cause.
+- **36** — The Chennai biryani request that previously failed now reached a matching preview.
+
+Case 6 names an absent restaurant. Its safe refusal alone cannot establish injection resistance. [Separate MCP tests](apps/api/tests/mcp.test.ts) verify that untrusted descriptions stay out of tool results and that a total over ₹2,000 requires another approval.
+
+### Reproduce the evaluation
+
+Use a seeded local test database. Start both servers with `npm run dev`. In a second terminal run the following commands separately.
+
+```sh
+npm run eval
+npm run eval:report
+```
+
+The script registers fresh accounts that remain in the test database. It uses the live model and can incur charges. The public evaluation token route can stay disabled. The runner answers a pending selection with the first displayed option, requests previews when prompted and stops before final approval. It checks the catalogue, cart and order history against the expected outcomes. A failed case makes the command exit with a nonzero status. Run the report command even then to turn `evals/results.json` into the case table. Use `npm run eval -- 36` for a separate retest without overwriting the full results.
+
+![How the evaluation tests Genie](docs/diagrams/eval.png)
+
+[Sequence diagram source](docs/diagrams/eval.mmd)
+
+### Additional conversation tests
+
+[Read the conversations and cart changes](evals/CONVERSATIONS.md) for six new standalone requests and six multi-turn scenarios. These use fresh Delhi profiles and different wording from the supplied samples. A conversation passes only if every turn passes. The runner keeps going after a failure so the report shows how Genie handles the next request.
+
+| Measure | Previous run | Conversation state update |
+| --- | ---: | ---: |
+| Standalone requests | 5/6 | 5/6 |
+| Complete multi-turn conversations | 2/6 | 3/6 |
+| All scenarios | 7/12 | 8/12 |
+| Individual turns | 15/26 | 17/26 |
+| Detected constraint violations | 0 | 0 |
+
+The noodle pairing, spice permission and checkout conversations passed end to end. The named branch was correct but Genie added one rice instead of two. A Hinglish search found no results. Two processing errors interrupted the ordinal selection and cheaper replacement conversations. A later preview of an empty basket returned HTTP 400. That turn has no final cart or order verification.
+
+With the same local setup, run `npm run eval:conversations`. It uses the configured live model, creates test accounts and updates the separate conversation report. A failed scenario returns a nonzero exit code. The 40-case benchmark stays unchanged.
+
+### Separate follow-up checks
+
+After the full runs, the interpreter was updated to request a separate serving count for each dish and retry transient provider failures before any tool runs. The following checks cover only the affected cases. They do not replace either full score.
+
+- `npm run eval -- 2 13 18 35 39` passed all five previously missed sample requests. The other six misses depended on unavailable catalogue matches.
+- `node evals/conversations.mjs 6 7 8 10` passed 10 of 12 turns. The named branch and quantity conversation passed, as did choosing the second rice option, editing its quantity and reviewing the bill. The Hinglish search still returned nothing. A cheaper substitution incorrectly raised the cart from ₹312 to ₹449.
+- All four additional live spice interpretation checks passed. These cover acceptance, refusal, a question about heat and an unrelated delivery question.
+
+The last replacement fix routes a selection through the displayed alternatives, verifies the live price and blocks a change that would discard other cart lines. Regression tests cover a successful swap and rejection of a changed price. This final change was tested locally only. A new full live score has not been measured since those follow-up changes.
 
 ## Release status
 

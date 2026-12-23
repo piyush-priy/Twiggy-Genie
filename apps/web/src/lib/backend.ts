@@ -105,7 +105,13 @@ export async function restaurantMenu(
   };
 }
 
-type Selection = { restaurantId?: string; excluded?: string[]; cheapest?: boolean; savoury?: boolean };
+type Selection = {
+  restaurantId?: string;
+  excluded?: string[];
+  cheapest?: boolean;
+  savoury?: boolean;
+  exhaustive?: boolean;
+};
 
 function eligible(place: RestaurantMatch, selection: Selection) {
   return (
@@ -172,15 +178,18 @@ export async function catalogue(
   for (const place of search.restaurants) {
     if (!eligible(place, selection)) continue;
     if (selection.savoury && place.cuisine === "Desserts") continue;
-    const key = query || cuisine || selection.cheapest ? place.id : place.cuisine;
+    const key =
+      query || cuisine || selection.cheapest || selection.exhaustive ? place.id : place.cuisine;
     if (!unique.has(key)) unique.set(key, place);
   }
   const menus = await Promise.all(
-    [...unique.values()].slice(0, query || selection.cheapest ? 25 : 7).map(async (place) => {
-      const menu = await restaurantMenu(tools, place.id, limits);
-      const matches = (s: string) => s.toLowerCase().includes(query.toLowerCase());
-      return menu.dishes.filter((d) => !query || [d.name, place.name, place.cuisine].some(matches));
-    }),
+    [...unique.values()]
+      .slice(0, query || selection.cheapest || selection.exhaustive ? 25 : 7)
+      .map(async (place) => {
+        const menu = await restaurantMenu(tools, place.id, limits);
+        const matches = (s: string) => s.toLowerCase().includes(query.toLowerCase());
+        return menu.dishes.filter((d) => !query || [d.name, place.name, place.cuisine].some(matches));
+      }),
   );
   return {
     restaurants: search.restaurants,

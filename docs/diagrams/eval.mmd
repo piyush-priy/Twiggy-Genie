@@ -1,0 +1,22 @@
+sequenceDiagram
+    participant Runner as Evaluation script
+    participant Genie as Genie web
+    participant Model as Gemini
+    participant API as Twiggy API and MCP
+    loop Each sample intent
+        Runner->>API: Register a fresh profile
+        Runner->>Genie: Send the sample message
+        Genie->>Model: Interpret message and context
+        Model-->>Genie: Action, items and constraints
+        Genie->>API: Run tools as this user
+        API-->>Genie: Validated results
+        Genie-->>Runner: Reply, tool trace and usage
+        opt Checkout requested
+            Runner->>Genie: Request a preview
+            Genie->>API: preview_order
+            API-->>Genie: Total and confirmation details
+            Genie-->>Runner: Review for approval
+        end
+        Runner->>Genie: Check cart and order history
+        Runner->>Runner: Compare with catalogue and expectations
+    end

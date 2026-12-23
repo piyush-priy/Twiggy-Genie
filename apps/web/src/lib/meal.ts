@@ -3,8 +3,6 @@ import type { Command } from "./ordering";
 
 type Line = NonNullable<Command["items"]>[number];
 type Tools = { call<T>(name: string, args?: Record<string, unknown>): Promise<T> };
-const counts = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-
 export function dishName(name: string) {
   return name
     .toLowerCase()
@@ -14,72 +12,10 @@ export function dishName(name: string) {
     .replace(/\bkadhai\b/g, "kadai");
 }
 
-// Parse only plain lists. Leave modifiers, named restaurants and mixed edits to the model.
-export function plainMeal(text: string): Command | undefined {
-  const match = text
-    .trim()
-    .toLowerCase()
-    .match(/^(?:(?:can|could|would) you )?(?:please |first )?(?:add|i already told you)[, ]+(.+)$/);
-  if (!match) return;
-  const list = match[1]!
-    .replace(/[.!?]+$/, "")
-    .replace(/\.?\s+(?:in|into|to|on) (?:my |the )?cart$/, "")
-    .trim();
-  if (
-    /\b(?:or|not|without|no|except|from|at|under|within|with|for|best|cheapest|remove|swap|instead|less|mild|spicy|allergic|allergy|order|checkout|both|first|second|third|replace|only|extra|each)\b/i.test(
-      list,
-    )
-  )
-    return;
-  const parts = list.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&)\s*/);
-  const items: Line[] = [];
-  for (const part of parts) {
-    const line = part.match(
-      /^(?:(one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\s+)?(?:more )?(?:(?:plates?|portions?|servings?) (?:of )?)?([a-z]+(?: [a-z]+){0,4})$/,
-    );
-    if (!line || counts.includes(line[2]!) || /^(more|it|that|this|them|the one)$/.test(line[2]!))
-      return;
-    items.push({
-      query: dishName(line[2]!),
-      quantity: line[1] ? Number(line[1]) || counts.indexOf(line[1]) : 1,
-    });
-  }
-  if (items.length < 2 && !/\bmore\b/.test(list)) {
-    // Leave plural inflections, ordinals and references for the language model.
-    if (
-      !/^[a-z]+ [a-z]+(?: [a-z]+)?$/.test(list) ||
-      /\b(one|two|three|four|five|six|seven|eight|nine|ten|the|it|that|this|them|same|another|some)\b/.test(
-        list,
-      )
-    )
-      return;
-    return { action: "add", query: items[0]!.query, limits: {}, cuisine: "", question: "" };
-  }
-  return {
-    action: "add",
-    items,
-    query: items[0]!.query,
-    secondQuery: items[1]?.query,
-    limits: {},
-    cuisine: "",
-    question: "",
-  };
-}
-
-export function mildSavoury(text: string) {
-  return /\bsavou?ry\b/i.test(text) && /\b(less spicy|mild|not (?:too )?spicy|low spice)\b/i.test(text);
-}
-
 export function avoidPeanut(text: string) {
   return (
     /\b(peanuts?|groundnuts?)\b/i.test(text) &&
     /\b(allerg\w*|avoid|without|free|exclude|no|not|cannot|can't)\b/i.test(text)
-  );
-}
-
-export function unclearRetry(text: string) {
-  return /^(?:again[,\s]+)?(?:add[,\s]+)?(?:it[,\s]+)?i can handle (?:that|it)[.!?]*$/i.test(
-    text.trim(),
   );
 }
 
@@ -212,9 +148,10 @@ export async function addMeal(
           (filters.exclude_allergens?.includes("peanut")
             ? "Peanuts stay excluded. "
             : "Your allergy restrictions stay in place. ") +
-          "Type “yes” to add it or “no” to keep your cart unchanged.";
+          "Reply “yes” to add it or “no” to keep your cart unchanged.";
         return {
           prompt,
+          previousLevel: ceiling,
           edit: {
             dish_id: candidate.id,
             quantity,
