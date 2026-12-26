@@ -1,15 +1,13 @@
 # Twiggy Genie
 
-Twiggy is a proposed food ordering backend for six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP endpoint.
+Twiggy simulates food ordering in six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP tools.
 
 **Project status** — The API supports accounts, profiles, evaluation tokens, commerce services, live order tracking and eight authenticated MCP tools. Genie supports search, cart edits and checkout through chat or buttons. [All 40 sample cases have been evaluated](#evaluation-results). Deployment is pending.
 
 ## Project documents
 
-- [Requirements](REQUIREMENTS.md) maps the assignment to acceptance criteria.
-- [Architecture](ARCHITECTURE.md) explains ownership, checkout and the trust boundary between clients and the server.
-- [Technical specification](SPECS.md) defines data models, tool schemas, guardrails and grading.
-- [Implementation plan](IMPLEMENTATION_PLAN.md) tracks the build and verification tasks.
+- [Architecture and hosting walkthrough](docs/HOSTING.md) covers the deployment layout, configuration and verification.
+- [Sample results](evals/REPORT.md) and [conversation results](evals/CONVERSATIONS.md) include individual failures.
 
 ## Local setup
 
@@ -129,6 +127,14 @@ Invoke-RestMethod -Uri "$baseUrl/api/me" -Headers $headers
 ```
 
 On the grading API, `POST /api/eval/token` returns `{"token":"<opaque bearer token>"}`. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Each request creates a new user. Keep the returned token private.
+
+For a Bash terminal with curl, set `GRADING_ORIGIN` to the isolated grading API origin before running this command. The response includes a private token.
+
+```bash
+curl --fail-with-body -X POST "$GRADING_ORIGIN/api/eval/token" \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
 
 This endpoint deliberately allows automated testers to place simulated orders through MCP without registering. Request a fresh evaluation token if you have one from before guest checkout was restricted. Keep this endpoint isolated from any real payment or fulfilment system.
 
@@ -304,6 +310,14 @@ After the full runs, the interpreter was updated to request a separate serving c
 
 The last replacement fix routes a selection through the displayed alternatives, verifies the live price and blocks a change that would discard other cart lines. Regression tests cover a successful swap and rejection of a changed price. This final change was tested locally only. A new full live score has not been measured since those follow-up changes.
 
-## Release status
+## Phase 7 — Local release verification and hosting
 
-Local MCP Inspector verification passed. Public repository verification, the live Genie URL, Commerce API origin and HTTPS `/mcp` verification are pending.
+The production API and web builds passed a local rehearsal on 23 December 2026 with Node 24.4.1. The automated suite passed 77 tests. The 12 optional live spice tests were skipped for this release check. The SDK integration test covers all eight tools, all eight injected restaurant records, stale previews, a high-value challenge and cross-account access checks.
+
+![Production API and Genie guest checkout rehearsal](docs/diagrams/release.png)
+
+[Sequence diagram source](docs/diagrams/release.mmd) · [Step-by-step hosting guide](docs/HOSTING.md)
+
+With the development server stopped and a seeded local database configured, run `npm run build`, then `npm run qa:release`. The check starts temporary processes, verifies that the evaluation endpoint is disabled and anonymous MCP requests are rejected, loads a real menu through Genie, checks guest checkout and signs out. It creates one local guest account and uses no Gemini quota.
+
+Local Inspector verification passed. Public repository verification, hosted URLs and HTTPS MCP verification remain pending.

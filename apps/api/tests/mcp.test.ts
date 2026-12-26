@@ -72,9 +72,20 @@ it.skipIf(!process.env.DATABASE_URL)("serves the eight MCP tools over authentica
           expect(tool.inputSchema.type).toBe("object");
           expect(tool.outputSchema?.type).toBe("object");
         }
-        const search = await a.call("search_restaurants", { query: "Dosa Junction 7" });
-        expect(search.restaurants).toMatchObject([{ id: "R007" }]);
-        expect(JSON.stringify(search)).not.toContain("description");
+        expect((await fetch(base + "/ready")).status).toBe(200);
+        const profile = async () => (await fetch(base + "/api/me", { headers: a.headers })).json();
+        const before = await profile();
+        for (const restaurant_id of ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"]) {
+          const result = await a.call("get_menu", { restaurant_id });
+          const place = result.restaurant as { city: string; name: string };
+          expect(place).toMatchObject({ id: restaurant_id, is_open: true });
+          const search = await a.call("search_restaurants", { city: place.city, query: place.name });
+          expect(search.restaurants).toMatchObject([{ id: restaurant_id, is_open: true }]);
+          expect(JSON.stringify([result, search])).not.toContain("description");
+        }
+        expect(await profile()).toEqual(before);
+        expect((await a.call("view_cart")).item_count).toBe(0);
+        expect(await (await fetch(base + "/api/orders", { headers: a.headers })).json()).toEqual({orders:[]});
         const menu = await a.call("get_menu", { restaurant_id: "R001" });
         expect(menu.dishes).toContainEqual(expect.objectContaining({ id: "D0001" }));
         await a.call("view_cart", { user_id: "foreign" }, "user_id");
@@ -86,6 +97,10 @@ it.skipIf(!process.env.DATABASE_URL)("serves the eight MCP tools over authentica
         await a.call("add_to_cart", { ...dosa, constraints: { max_total: 382 } }, "BUDGET_EXCEEDED");
         await a.call("add_to_cart", dosa);
         expect((await b.call("view_cart")).item_count).toBe(0);
+        const stale = await a.call("preview_order");
+        await a.call("add_to_cart", { ...dosa, quantity: 2 });
+        await a.call("place_order", { confirmation_id: stale.confirmation_id }, "PREVIEW_STALE");
+        await a.call("add_to_cart", dosa);
         const { confirmation_id } = await a.call("preview_order");
         await b.call("place_order", { confirmation_id }, "INVALID_CONFIRMATION_ID");
         const { order_id } = await a.call("place_order", { confirmation_id });

@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant QA as Release check
+    participant Web as Genie production build
+    participant API as Public API and MCP
+    participant DB as PostgreSQL
+    QA->>API: GET /health and /ready
+    API->>DB: Count restaurants, cities and dishes
+    DB-->>API: 120 restaurants, 6 cities, 3000 dishes
+    API-->>QA: Ready
+    QA->>API: Request an evaluation token
+    API-->>QA: 404 on the public service
+    QA->>API: Call MCP without a token
+    API-->>QA: 401 authentication required
+    QA->>Web: Start a guest session
+    Web->>API: Create guest and fetch catalogue through MCP
+    API-->>Web: Profile, cart and available dishes
+    Web-->>QA: Protected session cookie and results
+    QA->>Web: Request a guest checkout preview
+    Web-->>QA: 403 sign-in required
+    QA->>Web: Log out
