@@ -47,6 +47,7 @@ import {
 } from "@/lib/menu";
 import {
   readLocal,
+  waitForCatalogue,
   request,
   RequestError,
   type HomeData,
@@ -111,7 +112,8 @@ export function Genie() {
   const [spiceOffer, setSpiceOffer] = useState<string>();
   const voice = useVoiceInput((audio) => void ask("", audio), setError);
   const [waiting, setWaiting] = useState(false);
-  const init = useRef(false);
+  const startup = useRef<AbortController | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -170,6 +172,17 @@ export function Genie() {
 
   async function load(action = "start", values: object = {}, onInvalid?: (error: RequestError) => void) {
     await run(async () => {
+      if (action === "start") {
+        const controller = new AbortController();
+        startup.current = controller;
+        setConnecting(true);
+        try {
+          await waitForCatalogue(controller.signal);
+          if (controller.signal.aborted) return;
+        } finally {
+          if (startup.current === controller) setConnecting(false);
+        }
+      }
       if (action === "logout") {
         await request("logout");
         action = "start";
@@ -203,10 +216,12 @@ export function Genie() {
     });
   }
   useEffect(() => {
-    if (!init.current) {
-      init.current = true;
-      void load();
-    }
+    // React development mode mounts twice. Start only after the mount settles.
+    const timer = setTimeout(() => void load(), 0);
+    return () => {
+      clearTimeout(timer);
+      startup.current?.abort();
+    };
   }, []);
   useEffect(() => {
     if (panel) modal.current?.showModal();
@@ -558,10 +573,10 @@ export function Genie() {
   const alert = error && (
     <div role="alert" className="error">
       {error}
-      {!data && <button onClick={() => void load()}>Retry</button>}
-      <button onClick={() => setError("")} aria-label="Dismiss">
+      {!data && <button disabled={busy} onClick={() => void load()}>Retry</button>}
+      {data && <button onClick={() => setError("")} aria-label="Dismiss">
         <AppIcon icon={X} size={16} />
-      </button>
+      </button>}
     </div>
   );
 
@@ -681,6 +696,13 @@ export function Genie() {
             {data?.cart.item_count || ""}
           </button>
         </header>
+        {!data && (connecting || busy) && (
+          <div role="status" className="startup">
+            {connecting
+              ? "Connecting to Twiggy… After a quiet period, startup can take a minute. We’ll keep checking automatically."
+              : "Loading nearby restaurants…"}
+          </div>
+        )}
         {active && (
           <button className="tracking" disabled={busy} onClick={showOrders}>
             <AppIcon icon={ReceiptText} size={16} />

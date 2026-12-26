@@ -8,6 +8,7 @@ import {
   connect,
   cookieName,
   cookieSettings,
+  origin,
   restaurantMenu,
   preferences,
 } from "@/lib/backend";
@@ -15,6 +16,25 @@ import type { Cart, Order, Preview, Profile } from "@/lib/menu";
 import { isApproval } from "@/lib/ordering";
 
 const pending = "twiggy-preview";
+
+// A sleeping host can return an HTML loading page, even for an API request.
+export async function GET() {
+  let ready = false;
+  try {
+    const response = await fetch(origin + "/ready", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    });
+    ready = response.ok && (await response.json()).status === "ready";
+  } catch {
+    // No session or cart operations until the catalogue is available.
+  }
+  return NextResponse.json({ ready }, {
+    status: ready ? 200 : 503,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
 const pendingSchema = z.object({
   chat: z.boolean(),
   review: z.string(),

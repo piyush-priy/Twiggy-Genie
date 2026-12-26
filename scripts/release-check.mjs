@@ -82,6 +82,9 @@ try {
   );
   await ready(frontend, web);
   const url = web + "/api/genie";
+  const readiness = await fetch(url);
+  assert.equal(readiness.status, 200);
+  assert.equal((await readiness.json()).ready, true);
   const response = await post(url, { action: "start", input: profile }, 200);
   const cookie = response.headers.getSetCookie().find((c) => c.startsWith("twiggy-session="));
   assert(

@@ -21,7 +21,8 @@ const errors: Record<string, string> = {
   PREVIEW_STALE: "Your order has changed. Review your cart again.",
   UNAUTHORIZED: "Your session expired. Refresh to start again.",
   SIGN_IN_REQUIRED: "Please sign in or create an account to check out.",
-  UNAVAILABLE: "Can’t reach Twiggy. Check that the API is running.",
+  UNAVAILABLE: "Twiggy is temporarily unavailable. Please try again.",
+  START_TIMEOUT: "Restaurants are taking longer than usual to load. Check your connection and retry.",
   VOICE_FAILED: "The recording couldn’t be sent. Please try again or type your request.",
 };
 
@@ -32,6 +33,31 @@ export class RequestError extends Error {
   ) {
     super(errors[code] ?? "Please try again or adjust your selection.");
   }
+}
+
+// Only poll readiness. Replaying a POST could create duplicate guests or orders.
+export async function waitForCatalogue(signal: AbortSignal) {
+  const deadline = Date.now() + 120_000;
+  while (!signal.aborted && Date.now() < deadline) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(cancel, Math.min(15_000, deadline - Date.now()));
+    try {
+      const response = await fetch("/api/genie", { cache: "no-store", signal: controller.signal });
+      if (response.ok && (await response.json()).ready === true) return;
+      if (response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status))
+        throw new RequestError("UNAVAILABLE");
+    } catch (error) {
+      if (error instanceof RequestError) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+    if (signal.aborted) return;
+    await new Promise(resolve => setTimeout(resolve, Math.min(5000, deadline - Date.now())));
+  }
+  if (!signal.aborted) throw new RequestError("START_TIMEOUT");
 }
 
 export async function request<T>(action: string, input: object = {}): Promise<T> {

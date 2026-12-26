@@ -2,12 +2,40 @@
 
 Twiggy simulates food ordering in six Indian cities. Genie is its web chat client. Both Genie and external assistants use the same authenticated MCP tools.
 
-**Project status** — The API supports accounts, profiles, evaluation tokens, commerce services, live order tracking and eight authenticated MCP tools. Genie supports search, cart edits and checkout through chat or buttons. [All 40 sample cases have been evaluated](#evaluation-results). Deployment is pending.
+**[Open Genie](https://twiggy-genie-omega-eight.vercel.app/)** · [Public repository](https://github.com/piyush-priy/Twiggy-Genie) · [Get a grading token](#obtain-a-test-token) · [Evaluation results](#evaluation-results)
+
+## Live demo and grading
+
+Try **“Show me vegetarian dosa options in Bengaluru under 500 rupees.”** Expand **View activity** to see the tools Genie used. Guests can build a cart. Sign up with test details to preview and confirm a simulated order. No payment or physical delivery takes place.
+
+| Submission field | Value |
+| --- | --- |
+| Web demo | [https://twiggy-genie-omega-eight.vercel.app](https://twiggy-genie-omega-eight.vercel.app/) |
+| Grading API base URL | `https://twiggy-genie-eval.onrender.com` |
+| Create a grading account | `POST https://twiggy-genie-eval.onrender.com/api/eval/token` |
+| Streamable HTTP MCP endpoint | `https://twiggy-genie-eval.onrender.com/mcp` |
+
+If the form accepts one backend URL, use the grading API base URL. The [sandbox readiness check](https://twiggy-genie-eval.onrender.com/ready) and [public API readiness check](https://twiggy-genie-api-1wpe.onrender.com/ready) should return `{"status":"ready"}`. After inactivity, allow time for Render to wake up before testing. Check order history before retrying an interrupted checkout.
 
 ## Project documents
 
-- [Architecture and hosting walkthrough](docs/HOSTING.md) covers the deployment layout, configuration and verification.
+- [Architecture](#architecture) and [release verification](#phase-7--release-verification) explain the live deployment and test coverage.
 - [Sample results](evals/REPORT.md) and [conversation results](evals/CONVERSATIONS.md) include individual failures.
+
+## Architecture
+
+The Express backend is a **modular monolith**. One Node process serves the commerce API, the MCP endpoint and order tracking. Both REST routes and MCP tools call the same TypeScript services. The Next.js frontend runs separately.
+
+| Component | Responsibility |
+| --- | --- |
+| [Genie on Vercel](apps/web/src/app/api) | Holds the session in an HTTP-only cookie, interprets requests with Gemini, calls MCP on the server and streams activity and replies to the browser. |
+| [MCP on Render](apps/api/src/mcp) | Authenticates each request, validates tool inputs and returns structured results. External clients use the same eight tools. |
+| [Commerce services](apps/api/src/services) | Check availability, diet, allergens, city, quantity and spending limits. A preview binds approval to the current user and cart for ten minutes. |
+| [PostgreSQL on Neon](apps/api/src/db) | Stores the catalogue, accounts, sessions, carts, previews and orders. The two Render deployments use separate databases and credentials. |
+
+For example, when someone says “make it two”, Genie resolves the dish from the conversation, checks the current cart and requests a quantity change. The backend checks the cart version and recalculates the total. Editing the cart invalidates an earlier checkout preview. Only an explicit approval of a current preview can place the order in Genie.
+
+The browser receives chat events as newline-separated JSON. A separate Server-Sent Events connection updates the active order banner. The simulator derives progress from elapsed time, reaching delivery after 150 seconds. The displayed ETA uses the longest dish preparation time plus five minutes and three minutes per kilometre rounded up. City-centre estimates do not account for traffic.
 
 ## Local setup
 
@@ -111,10 +139,10 @@ Set the flag on the API server and restart after changing it. Restrict the gradi
 
 ## Obtain a test token
 
-For local grading with a test database, start the API from PowerShell with `$env:TWIGGY_ENABLE_EVAL = 'true'` followed by `npm run dev`. Stop the process and use `Remove-Item Env:TWIGGY_ENABLE_EVAL` before restarting in normal mode. For remote testing, replace the local API origin below with the grading origin.
+The following commands use the live sandbox. No local server or Gemini key is required. Use synthetic details only. Keep the same token throughout a conversation because every token request creates a different account.
 
 ```powershell
-$baseUrl = 'http://localhost:4000'
+$baseUrl = 'https://twiggy-genie-eval.onrender.com'
 $profile = @{
     diet = 'veg'
     allergens = @('peanut')
@@ -128,15 +156,16 @@ Invoke-RestMethod -Uri "$baseUrl/api/me" -Headers $headers
 
 On the grading API, `POST /api/eval/token` returns `{"token":"<opaque bearer token>"}`. Supported diets are `veg`, `jain`, `eggetarian` and `nonveg`. Each request creates a new user. Keep the returned token private.
 
-For a Bash terminal with curl, set `GRADING_ORIGIN` to the isolated grading API origin before running this command. The response includes a private token.
+For Bash, the response below includes a private token. Keep it out of screen recordings and repository files.
 
 ```bash
+GRADING_ORIGIN='https://twiggy-genie-eval.onrender.com'
 curl --fail-with-body -X POST "$GRADING_ORIGIN/api/eval/token" \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-This endpoint deliberately allows automated testers to place simulated orders through MCP without registering. Request a fresh evaluation token if you have one from before guest checkout was restricted. Keep this endpoint isolated from any real payment or fulfilment system.
+For local grading with a test database, set `$env:TWIGGY_ENABLE_EVAL = 'true'` in PowerShell before starting `npm run dev`. In a second terminal, substitute `http://localhost:4000` for the sandbox origin in the examples. Stop the server and run `Remove-Item Env:TWIGGY_ENABLE_EVAL` in the first terminal before restarting in normal mode.
 
 ## Phase 4 — Verify with MCP Inspector
 
@@ -144,7 +173,7 @@ This endpoint deliberately allows automated testers to place simulated orders th
 
 [Mermaid source](docs/diagrams/mcp.mmd)
 
-Start the backend with `npm run dev -w @twiggy/api`. Run the PowerShell token example above in a second terminal. In that same terminal, list the tools and check your cart with the official Inspector CLI.
+In the same PowerShell terminal as the token example, list the tools and check your cart with the official Inspector CLI.
 
 ```powershell
 $mcpUrl = "$baseUrl/mcp"
@@ -158,7 +187,7 @@ Browser requests must originate from `APP_ORIGIN` or an exact origin in `MCP_ALL
 
 Local verification used MCP Inspector CLI 2.13.0 to call all eight tools, check a second user's empty cart and confirm cancellation. Run `npm test -- apps/api/tests/mcp.test.ts` to repeat the SDK integration test with PostgreSQL. It also covers rejected orders, revoked access, high-value confirmation and delivery with simulated elapsed time.
 
-Select Streamable HTTP and connect to `http://localhost:4000/mcp` with the header `Authorization: Bearer <token>`. Inspect the advertised input and output schemas. Use the Bengaluru profile above for this walkthrough.
+In a graphical MCP client, select Streamable HTTP and connect to `https://twiggy-genie-eval.onrender.com/mcp` with the header `Authorization: Bearer <token>`. Use the Bengaluru profile above for this walkthrough.
 
 | Tool | Example arguments |
 | --- | --- |
@@ -310,14 +339,39 @@ After the full runs, the interpreter was updated to request a separate serving c
 
 The last replacement fix routes a selection through the displayed alternatives, verifies the live price and blocks a change that would discard other cart lines. Regression tests cover a successful swap and rejection of a changed price. This final change was tested locally only. A new full live score has not been measured since those follow-up changes.
 
-## Phase 7 — Local release verification and hosting
+## Phase 7 — Release verification
 
-The production API and web builds passed a local rehearsal on 23 December 2026 with Node 24.4.1. The automated suite passed 77 tests. The 12 optional live spice tests were skipped for this release check. The SDK integration test covers all eight tools, all eight injected restaurant records, stale previews, a high-value challenge and cross-account access checks.
+The [SDK integration test](apps/api/tests/mcp.test.ts) covers all eight tools, all eight injected restaurant records, stale previews, a high-value challenge and cross-account access checks.
 
 ![Production API and Genie guest checkout rehearsal](docs/diagrams/release.png)
 
-[Sequence diagram source](docs/diagrams/release.mmd) · [Step-by-step hosting guide](docs/HOSTING.md)
+[Sequence diagram source](docs/diagrams/release.mmd) · [Deployment settings](#public-app-and-grading-api)
 
 With the development server stopped and a seeded local database configured, run `npm run build`, then `npm run qa:release`. The check starts temporary processes, verifies that the evaluation endpoint is disabled and anonymous MCP requests are rejected, loads a real menu through Genie, checks guest checkout and signs out. It creates one local guest account and uses no Gemini quota.
 
-Local Inspector verification passed. Public repository verification, hosted URLs and HTTPS MCP verification remain pending.
+### Hosted checks
+
+On 26 December 2026, the public repository pointed to [`c09bbae`](https://github.com/piyush-priy/Twiggy-Genie/commit/c09bbae11010507f37e6153bdc50c266a1c8abe0) on `main`. Local type checks, both production builds and the release rehearsal passed using Node 24.4.1. The test suite passed 77 tests and skipped 12 optional live-model checks. The hosted checks used MCP TypeScript SDK 1.32.3 and Inspector CLI 2.13.0.
+
+| Check | Observed result |
+| --- | --- |
+| Inspector CLI over HTTPS | The PowerShell example created a sandbox user. Tool discovery and `view_cart` succeeded and the new cart was empty. |
+| Live web app | A guest opened a real menu. Checkout returned 403. The dosa search above streamed three tool updates and returned four dishes. |
+| Live sandbox via the MCP TypeScript SDK | All eight tools advertised input and output schemas. A test user previewed, placed, cancelled and tracked a simulated order. |
+| Guardrails | Diet, allergen, closed restaurant and explicit spending violations were blocked. A ₹2,058 cart required budget approval and a separate high-value challenge. The second purchase was left unconfirmed. |
+| Isolation | A second test user had an empty cart and could neither use the first preview nor track the first order. Production returned 404 for token creation and 401 for a sandbox token on both `/api/me` and `/mcp`. |
+
+These checks cover selected flows. The [40-case results](#evaluation-results) describe a separate local benchmark. The hosted checks did not repeat the benchmark, microphone capture or the complete delivery timeline.
+
+### Feature coverage and limitations
+
+| Brief | Evidence and limitations |
+| --- | --- |
+| M1 · Accounts and profiles | [Signup and sessions](#accounts-and-sessions) support saved delivery and dietary preferences. Guests must sign in to check out. |
+| M2 · Commerce | [Search and checkout](#commerce-walkthrough) use the supplied catalogue. Delivery and invoicing are simulated. |
+| M3 · MCP | [Inspector examples](#phase-4--verify-with-mcp-inspector) cover all eight tools. Each request requires a bearer token. |
+| M4 · Genie | [Chat and checkout](#phase-5--try-genie-in-the-browser) support follow-ups, clarification and explicit approval. The last full conversation run passed 8 of 12 scenarios. |
+| M5 · Guardrails | [Server checks](apps/api/src/services/guardrails.ts) enforce catalogue restrictions. Allergen checks depend on dataset labels and cannot establish kitchen cross-contact safety. |
+| M6 · Evaluations | [Full results and reproduction steps](#evaluation-results) report task success, detected violations, tool calls, latency and estimated cost. |
+| G1–G3 | Streamed replies, tool activity and a live order banner are available. Profiles, favourites and history are saved. Automatic suggestions based on past orders are absent. |
+| Bonus | Voice input is available with a compatible microphone and model. Replies are visual. Hinglish support is experimental. Shared group carts and time or weather recommendations are absent. |

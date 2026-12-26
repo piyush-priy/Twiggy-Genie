@@ -1228,6 +1228,13 @@ details {
 details div {
   margin: 5px 0 0 16px;
 }
+.startup {
+  padding: 10px 18px;
+  background: #fff4dd;
+  color: #804211;
+  font-size: 14px;
+  text-align: center;
+}
 .error {
   background: #fff1ec;
   color: #a5381b;
