@@ -35,8 +35,42 @@ export class RequestError extends Error {
   }
 }
 
+// Direct requests are anonymous wake-up hints. Only Vercel can confirm readiness.
+export async function waitForCatalogue(signal: AbortSignal, wakeUrl?: string) {
+  if (!wakeUrl || signal.aborted) return pollCatalogue(signal);
+  const wake = new AbortController();
+  const stop = () => wake.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  function ping(url: string) {
+    if (wake.signal.aborted) return;
+    void fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      mode: "no-cors",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+      cache: "no-store",
+      signal: wake.signal,
+    }).catch(() => {
+      // Browsers can block cross-origin requests. The same-origin check still runs.
+    });
+  }
+  // A sleeping host may ignore /health. Give /ready a few chances during startup only.
+  const readyUrl = new URL("/ready", wakeUrl).href;
+  const retries = [5000, 35000, 75000].map(delay => setTimeout(() => ping(readyUrl), delay));
+  try {
+    ping(wakeUrl);
+    await pollCatalogue(signal);
+  } finally {
+    retries.forEach(timer => clearTimeout(timer));
+    signal.removeEventListener("abort", stop);
+    stop();
+  }
+}
+
 // Only poll readiness. Replaying a POST could create duplicate guests or orders.
-export async function waitForCatalogue(signal: AbortSignal) {
+async function pollCatalogue(signal: AbortSignal) {
   const deadline = Date.now() + 120_000;
   while (!signal.aborted && Date.now() < deadline) {
     const controller = new AbortController();

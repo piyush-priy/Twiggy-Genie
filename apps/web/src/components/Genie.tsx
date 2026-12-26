@@ -85,7 +85,7 @@ const prompts: [string, string, { limits?: Limits; cuisine?: string }][] = [
 ];
 const complete = (status: string) => ["DELIVERED", "CANCELLED"].includes(status);
 
-export function Genie() {
+export function Genie({ wakeUrl }: { wakeUrl?: string }) {
   const [data, setData] = useState<HomeData>();
   const [directory, setDirectory] = useState(false);
   const [menu, setMenu] = useState<RestaurantMenu>();
@@ -114,6 +114,17 @@ export function Genie() {
   const [waiting, setWaiting] = useState(false);
   const startup = useRef<AbortController | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [showWakeFrame, setShowWakeFrame] = useState(false);
+  useEffect(() => {
+    if (!connecting || !wakeUrl) return;
+    // Render can serve its startup page only on a document navigation.
+    // Keep that page isolated and remove it as soon as polling ends.
+    const timer = setTimeout(() => setShowWakeFrame(true), 15_000);
+    return () => {
+      clearTimeout(timer);
+      setShowWakeFrame(false);
+    };
+  }, [connecting, wakeUrl]);
   const modal = useRef<HTMLDialogElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -177,7 +188,7 @@ export function Genie() {
         startup.current = controller;
         setConnecting(true);
         try {
-          await waitForCatalogue(controller.signal);
+          await waitForCatalogue(controller.signal, wakeUrl);
           if (controller.signal.aborted) return;
         } finally {
           if (startup.current === controller) setConnecting(false);
@@ -696,6 +707,15 @@ export function Genie() {
             {data?.cart.item_count || ""}
           </button>
         </header>
+        {connecting && wakeUrl && showWakeFrame && (
+          <iframe
+            hidden
+            title="Service readiness"
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            src={new URL("/ready", wakeUrl).href}
+          />
+        )}
         {!data && (connecting || busy) && (
           <div role="status" className="startup">
             {connecting
