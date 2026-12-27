@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const cases = read("../data/intents.json");
@@ -14,6 +14,8 @@ const table = [
   "# Genie sample intent evaluation",
   "",
   "The runner used fresh local accounts and the city-centre delivery estimate. It submitted each supplied message through the web chat API. Checkout stopped at the preview or the second approval prompt. No final approval was sent.",
+  "",
+  "## Full run",
   "",
   "| Metric | Observed |",
   "|---|---:|",
@@ -35,7 +37,7 @@ const table = [
     s.models.join(", ") +
     ". Cost uses the standard text rates in [Google’s pricing table](https://ai.google.dev/gemini-api/docs/pricing). Failed calls without usage and any free-tier credits are excluded. Timings include application requests and any failed attempt with a measured duration. Setup, verification and deliberate waiting between calls are excluded.",
   "",
-  "## Individual outcomes",
+  "## Individual outcomes from the full run",
   "",
   "| ID | City | Request | Outcome | MCP calls | ms | Evidence |",
   "|---:|---|---|---|---:|---:|---|",
@@ -66,6 +68,38 @@ for (const c of cases) {
       ].join(" | ") +
       " |",
   );
+}
+if (process.argv.includes("--include-retest")) {
+  const file = "traces/subset-results.json";
+  const modified = (name) => statSync(new URL(name, import.meta.url)).mtimeMs;
+  if (modified(file) <= modified("results.json"))
+    throw new Error("Run the targeted retest after the full evaluation.");
+  const subset = read(file).rows;
+  const failed = new Set(rows.filter((r) => !r.pass).map((r) => r.id));
+  const ids = subset.map((r) => r.id);
+  if (!ids.length || new Set(ids).size !== ids.length || ids.some((id) => !failed.has(id)))
+    throw new Error("Expected distinct retest IDs from failed cases in the full run.");
+  const recovered = subset.filter((r) => r.pass).length;
+  const combined = s.passed + recovered;
+  const section = [
+    "## Targeted retest",
+    "",
+    `**${combined}/${rows.length} (${pct(combined)}) passed at least once across both runs.** The full run passed ${s.passed} cases. A separate run passed ${recovered} of ${ids.length} selected failures. The other ${failed.size - ids.length} failures were not rerun. The metrics above describe only the full run.`,
+    "",
+    "| ID | Full run | Retest | MCP calls | ms | Retest evidence |",
+    "|---:|---|---|---:|---:|---|",
+  ];
+  for (const r of subset) {
+    const evidence = r.pass
+      ? r.preview
+        ? "Preview ₹" + r.total + " · " + r.cart.map((i) => i.quantity + " × " + i.dish_id).join(", ")
+        : r.suggestions?.length ? r.suggestions.join(", ") : r.replies.at(-1) ?? r.kind
+      : r.error ?? [...r.checks, ...r.violations].join(", ");
+    section.push(`| ${r.id} | Fail | ${r.pass ? "Pass" : "Fail"} | ${r.trace.length} | ${r.ms} | ${clean(evidence)} |`);
+  }
+  section.push("", "After the full run, use `npm run eval -- " + ids.join(" ") +
+    "` followed by `npm run eval:report -- --include-retest` to reproduce this comparison for the same failed IDs.", "");
+  table.splice(table.indexOf("## Individual outcomes from the full run"), 0, ...section);
 }
 table.push(
   "",

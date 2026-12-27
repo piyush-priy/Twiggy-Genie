@@ -118,9 +118,11 @@ The latest complete [sample run](evals/REPORT.md) used `gemini-3.5-flash-lite` o
 
 | Task success | Detected constraint violations | Mean tool calls | Mean latency | Estimated text cost, full run |
 | --- | --- | --- | --- | --- |
-| **32/40 (80%)** | 0 | 2.45 | 2.765 s | $0.012132 |
+| **29/40 (72.5%)** | 0 | 2.45 | 2.765 s | $0.012132 |
 
-Six cases had no eligible catalogue match, four encountered processing errors, and one missed the requested preview. The [additional conversation suite](evals/CONVERSATIONS.md) passed **8 of 12 scenarios** and **17 of 26 turns**. Subsequent targeted retests are [documented separately](ARCHITECTURE.md#evaluation-method). No full benchmark has been run since those changes.
+**34/40 cases (85%) passed at least once across two runs.** The [targeted retest](evals/REPORT.md#targeted-retest) passed all five selected failures, covering four processing errors and one missed preview. The six cases without an eligible catalogue match were not rerun. A new full run is needed to measure single-run performance after those changes.
+
+The [additional conversation suite](evals/CONVERSATIONS.md) passed **8 of 12 scenarios** and **17 of 26 turns**. See the [evaluation method](ARCHITECTURE.md#evaluation-method) for follow-up results.
 
 ### Reproduce the results
 

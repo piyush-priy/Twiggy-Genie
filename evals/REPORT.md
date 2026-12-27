@@ -2,6 +2,8 @@
 
 The runner used fresh local accounts and the city-centre delivery estimate. It submitted each supplied message through the web chat API. Checkout stopped at the preview or the second approval prompt. No final approval was sent.
 
+## Full run
+
 | Metric | Observed |
 |---|---:|
 | Task success | 29/40 (72.5%) |
@@ -16,7 +18,21 @@ The runner used fresh local accounts and the city-centre delivery estimate. It s
 
 Model used for reported calls — gemini-3.5-flash-lite. Cost uses the standard text rates in [Google’s pricing table](https://ai.google.dev/gemini-api/docs/pricing). Failed calls without usage and any free-tier credits are excluded. Timings include application requests and any failed attempt with a measured duration. Setup, verification and deliberate waiting between calls are excluded.
 
-## Individual outcomes
+## Targeted retest
+
+**34/40 (85.0%) passed at least once across both runs.** The full run passed 29 cases. A separate run passed 5 of 5 selected failures. The other 6 failures were not rerun. The metrics above describe only the full run.
+
+| ID | Full run | Retest | MCP calls | ms | Retest evidence |
+|---:|---|---|---:|---:|---|
+| 2 | Fail | Pass | 12 | 20481 | Preview ₹523 · 1 × D2134 |
+| 13 | Fail | Pass | 2 | 5959 | D1354, D1367, D1375 |
+| 18 | Fail | Pass | 0 | 2896 | What would you like two of? |
+| 35 | Fail | Pass | 6 | 17215 | D0701, D0723, D0724, D1924, D2669, D2208 |
+| 39 | Fail | Pass | 0 | 5126 | What would you like two of? |
+
+After the full run, use `npm run eval -- 2 13 18 35 39` followed by `npm run eval:report -- --include-retest` to reproduce this comparison for the same failed IDs.
+
+## Individual outcomes from the full run
 
 | ID | City | Request | Outcome | MCP calls | ms | Evidence |
 |---:|---|---|---|---:|---:|---|
