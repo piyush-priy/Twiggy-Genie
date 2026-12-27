@@ -8,7 +8,7 @@
 
 Twiggy Genie is a food ordering app for six Indian cities. Ask Genie in chat, browse a restaurant’s menu, or use your own assistant through the Model Context Protocol (MCP). Each route uses the same catalogue, cart rules and checkout checks.
 
-**[Open the live app](https://twiggy-genie-omega-eight.vercel.app/)** · [Demo login](#demo-access) · [Test the MCP server](#connect-an-mcp-client) · [Run locally](#run-locally) · [Evaluation results](#evaluation-results) · [Architecture and diagrams](ARCHITECTURE.md)
+**[Open the live app](https://twiggy-genie-omega-eight.vercel.app/)** · [Demo login](#demo-access) · [Feature status](#feature-implementation-status) · [Test the MCP server](#connect-an-mcp-client) · [Run locally](#run-locally) · [Evaluation results](#evaluation-results) · [AI usage log](#ai-usage-log) · [Architecture and diagrams](ARCHITECTURE.md)
 
 > [!IMPORTANT]
 > **Allow about one minute for the first request after inactivity.** The two APIs run on Render’s free tier and wake up independently. The website may appear before its restaurants load. Leave the tab open while Genie retries for up to two minutes.
@@ -57,16 +57,6 @@ Authorization: Bearer <token returned by the token endpoint>
 
 </details>
 
-## What you can try
-
-| Feature | How it works |
-| --- | --- |
-| Restaurant discovery | Browse 120 restaurants and 3,000 dishes in Bengaluru, Chennai, Delhi, Hyderabad, Mumbai and Pune. Compare prices, ratings and delivery estimates. |
-| Conversational ordering | Type or send a voice request. Follow up by dish, quantity, restaurant or the position of a result. Expand **View activity** to inspect the tools Genie used. |
-| Dietary preferences | Save a vegetarian, Jain, eggetarian or non-vegetarian profile. The server checks the profile and allergen exclusions when you edit the cart and again at checkout. |
-| Checkout | Review the address, itemized bill and ETA. A saved budget can trigger an approval request. An explicit spending limit blocks edits that would exceed it. Orders above ₹2,000 need a second confirmation. |
-| Order history | Follow live status updates, cancel before preparation begins or revisit the invoice after delivery. |
-
 ## Try an order
 
 Guests can browse and build a cart. Checkout requires sign-in. For a short walkthrough, select Bengaluru, start with an empty cart and send these messages in one chat.
@@ -81,6 +71,25 @@ Guests can browse and build a cart. Checkout requires sign-in. For a short walkt
 After confirmation, watch the status in chat or open **My orders → View invoice**. The simulator reaches delivery in about 2½ minutes. To try cancellation, act within the first 45 seconds, before the restaurant starts preparing the order.
 
 Allergen filtering relies on catalogue labels and cannot account for kitchen cross-contact.
+
+## Feature implementation status
+
+The IDs below follow the project brief. **Implemented** means the feature is available in the app or API. The [evaluation results](#evaluation-results) show how often Genie completed the tested requests.
+
+| Requirement | Status | What evaluators can verify |
+| --- | --- | --- |
+| M1 · Accounts and profiles | Implemented | Sign up or sign in, save a delivery address, diet, allergens and budget, then view the account’s cart and order history. Guest checkout is blocked. |
+| M2 · Commerce API | Implemented | Browse 120 restaurants and 3,000 dishes across six cities. Filter by cuisine, diet, price, rating and ETA. Closed and out-of-city restaurants cannot take orders. Delivery is simulated. |
+| M3 · MCP server | Implemented | Discover [eight typed tools](#tool-sequence) over authenticated Streamable HTTP. Placement requires a valid, single-use confirmation ID from the same account. |
+| M4 · Genie | Implemented with known limitations | Ask for several dishes, change quantities and review the bill before confirming. Some follow-ups and substitutions still fail in the [conversation tests](evals/CONVERSATIONS.md). |
+| M5 · Guardrails | Implemented | The server checks diet, allergens and explicit spending limits. Orders above ₹2,000 require a second approval. Restaurant descriptions are excluded from tool results. |
+| M6 · Evaluations | Implemented | The [sample runner](evals/run.mjs) checks all 40 supplied intents through chat. [MCP integration tests](apps/api/tests/mcp.test.ts) cover final placement and cancellation separately. |
+| G1 · Streaming and tool calls | Implemented | Follow the reply as it arrives and expand **View activity** to inspect tool calls. |
+| G2 · Preference memory | Partial | Profiles, favourites and order history are available. Genie does not automatically infer a usual order from previous purchases. |
+| G3 · Live tracking | Implemented | Server-sent events update the order status in chat through delivery or cancellation. |
+| Bonus · Voice ordering | Partial | Send a recording to Gemini and read the response in chat. Spoken replies are unavailable. Use text or checkout controls for final approval. |
+| Bonus · Hinglish | Partial | Genie interprets mixed Hindi and English requests. Some phrasing still fails in testing. |
+| Bonus · Group orders and contextual suggestions | Not implemented | Shared ordering links and automatic suggestions based on weather or time of day are outside the current release. |
 
 ## Connect an MCP client
 
@@ -177,6 +186,25 @@ npm run eval:conversations
 ```
 
 For automated checks, run `npm run typecheck` and `npm test`.
+
+## AI usage log
+
+### Development
+
+ChatGPT and Codex assisted with planning, writing and revising code, running tests, deployment checks and documentation. The developer tested the live app, reported conversation failures, chose product behaviour and managed GitHub commits.
+
+| Area | AI assistance | How the work was checked |
+| --- | --- | --- |
+| Commerce and authentication | Implemented profile validation, cart updates, delivery estimates and checkout transactions. | [Authentication](apps/api/tests/auth.test.ts), [commerce](apps/api/tests/commerce.test.ts) and [safety](apps/api/tests/safety.test.ts) tests cover the underlying rules. |
+| MCP integration | Defined tool schemas and connected Genie to the same tools used by external clients. | A live sandbox test discovered all eight tools, placed and cancelled a simulated order, and verified rejection of an allergen conflict and a reused confirmation. |
+| Conversation handling | Used examples from manual testing to revise how Genie handles quantities, restaurant choices and spice preferences. | The [sample report](evals/REPORT.md) separates the complete run from selected retests. The [conversation report](evals/CONVERSATIONS.md) records individual turns and failures. |
+| Deployment and documentation | Helped isolate the grading sandbox, diagnose startup delays and prepare the README and architecture diagrams. | Checks covered API readiness, demo sign-in and the published diagrams on GitHub. |
+
+### AI in the running app
+
+Gemini [interprets text and voice requests](apps/web/src/lib/intent.ts) and helps determine whether a reply accepts a [pending spice change](apps/web/src/lib/spiceDecision.ts). For example, “make it two” supplies a quantity. Genie reads the live cart to identify the dish and submits the edit through MCP.
+
+The commerce backend calculates prices and delivery estimates, checks restrictions and validates checkout confirmations. Accepting a spice change cannot authorize an order. External MCP clients can use the tools without a Gemini key.
 
 ## Technology and source code
 
