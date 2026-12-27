@@ -8,12 +8,54 @@
 
 Twiggy Genie is a food ordering app for six Indian cities. Ask Genie in chat, browse a restaurant’s menu, or use your own assistant through the Model Context Protocol (MCP). Each route uses the same catalogue, cart rules and checkout checks.
 
-**[Open the live app](https://twiggy-genie-omega-eight.vercel.app/)** · [Test the MCP server](#connect-an-mcp-client) · [Run locally](#run-locally) · [Evaluation results](#evaluation-results) · [Architecture and diagrams](ARCHITECTURE.md)
+**[Open the live app](https://twiggy-genie-omega-eight.vercel.app/)** · [Demo login](#demo-access) · [Test the MCP server](#connect-an-mcp-client) · [Run locally](#run-locally) · [Evaluation results](#evaluation-results) · [Architecture and diagrams](ARCHITECTURE.md)
 
 > [!IMPORTANT]
 > **Allow about one minute for the first request after inactivity.** The two APIs run on Render’s free tier and wake up independently. The website may appear before its restaurants load. Leave the tab open while Genie retries for up to two minutes.
 >
 > **Running automated tests?** Open [sandbox readiness](https://twiggy-genie-eval.onrender.com/ready) first. Wait for `{"status":"ready"}` before requesting a token. If you see **502 Bad Gateway** during startup, wait a few seconds and retry the readiness check. Opening Genie wakes only the [public API](https://twiggy-genie-api-1wpe.onrender.com/ready).
+
+## Demo access
+
+Choose **Sign in** on the [live website](https://twiggy-genie-omega-eight.vercel.app/) to try checkout without creating an account.
+
+| Email | Password |
+| --- | --- |
+| `twiggy.reviewer@example.com` | `QWERTY123@` |
+
+This public demo account shares its profile, cart and order history with other visitors. Use fictional details only. Orders are simulated and no payment is collected.
+
+<details>
+<summary>Copy all submission links and demo credentials</summary>
+
+```text
+Twiggy Genie
+
+Live app: https://twiggy-genie-omega-eight.vercel.app/
+Demo email: twiggy.reviewer@example.com
+Demo password: QWERTY123@
+Choose Sign in. This shared account uses simulated orders. Use fictional details only.
+
+Startup: After inactivity, allow about one minute for the free Render server to wake up.
+Leave the website open while it retries for up to two minutes.
+Public API readiness: https://twiggy-genie-api-1wpe.onrender.com/ready
+
+GitHub: https://github.com/piyush-priy/Twiggy-Genie
+Architecture: https://github.com/piyush-priy/Twiggy-Genie/blob/main/ARCHITECTURE.md
+Evaluation report: https://github.com/piyush-priy/Twiggy-Genie/blob/main/evals/REPORT.md
+Conversation tests: https://github.com/piyush-priy/Twiggy-Genie/blob/main/evals/CONVERSATIONS.md
+
+Automated MCP testing (Streamable HTTP)
+The sandbox wakes separately. Retry GET /ready if startup returns 502.
+Wait for {"status":"ready"} before requesting a token.
+Readiness: https://twiggy-genie-eval.onrender.com/ready
+Token: POST https://twiggy-genie-eval.onrender.com/api/eval/token
+JSON body: {"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}
+MCP endpoint: https://twiggy-genie-eval.onrender.com/mcp
+Authorization: Bearer <token returned by the token endpoint>
+```
+
+</details>
 
 ## What you can try
 
@@ -27,7 +69,7 @@ Twiggy Genie is a food ordering app for six Indian cities. Ask Genie in chat, br
 
 ## Try an order
 
-Guests can browse and build a cart. **Sign up or sign in to check out.** For a short walkthrough, use a fictional Bengaluru address and send these messages in one chat.
+Guests can browse and build a cart. Checkout requires sign-in. For a short walkthrough, select Bengaluru, start with an empty cart and send these messages in one chat.
 
 | You say | What to look for |
 | --- | --- |
@@ -38,7 +80,7 @@ Guests can browse and build a cart. **Sign up or sign in to check out.** For a s
 
 After confirmation, watch the status in chat or open **My orders → View invoice**. The simulator reaches delivery in about 2½ minutes. To try cancellation, act within the first 45 seconds, before the restaurant starts preparing the order.
 
-Orders and deliveries are simulated. No payment is collected. Allergen filtering relies on catalogue labels and cannot account for kitchen cross-contact.
+Allergen filtering relies on catalogue labels and cannot account for kitchen cross-contact.
 
 ## Connect an MCP client
 
